@@ -11,7 +11,7 @@ import {
   type ContestSet,
 } from "@/lib/icpc-queries";
 import { getCurrentUser } from "@/lib/queries";
-import { daysAgo, fmtDuration, ICPC_LEVELS, LEVEL_ORDER } from "@/lib/taxonomy";
+import { daysAgo, ICPC_LEVELS, LEVEL_ORDER } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
 
@@ -71,11 +71,15 @@ export default async function IcpcPage({
     <div className="pt-6">
       <div className="mb-5">
         <h1 className="font-display text-[26px] font-semibold tracking-tight">
-          ICPC practice <Link href="/icpc/kattis" className="ml-3 text-sm text-accent-dk">Open Kattis editor ↗</Link>
+          ICPC practice
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Real problem sets from every rung of the ladder. Run one as a virtual
-          contest — one clock, the whole set.
+          Real problem sets from every rung of the ladder. Pick one and run it as
+          a 5-hour virtual contest, or{" "}
+          <Link href="/icpc/kattis" className="text-accent-dk underline underline-offset-2">
+            open any Kattis problem
+          </Link>
+          .
         </p>
       </div>
 
@@ -97,7 +101,7 @@ export default async function IcpcPage({
           </span>
           <span className="font-medium">Contest in progress — {open.set_name}</span>
           <span className="num ml-auto text-muted">
-            {fmtDuration(open.duration_s)} on the clock →
+            Return to it →
           </span>
         </Link>
       )}
@@ -174,7 +178,7 @@ export default async function IcpcPage({
             {past.map((p) => (
               <li key={p.id} className="flex items-center gap-3 py-2.5">
                 <span className="num shrink-0 text-sm font-semibold">
-                  {p.solved}/{p.attempted}
+                  {p.solved}/{p.problems}
                 </span>
                 <Link
                   href={`/icpc/${encodeURIComponent(p.set_slug)}`}
@@ -182,15 +186,15 @@ export default async function IcpcPage({
                 >
                   {p.set_name}
                 </Link>
+                <span className="num hidden text-xs text-muted sm:block">
+                  {p.penalty} penalty
+                </span>
                 <span className="num w-20 text-right text-xs text-muted">
                   {daysAgo(p.started_at)}
                 </span>
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs text-muted">
-            Solved / problems you opened during the contest.
-          </p>
         </Card>
       )}
     </div>

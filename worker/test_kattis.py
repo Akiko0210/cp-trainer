@@ -1,5 +1,6 @@
 """No external requests. Run on a disposable local *_test database after migration."""
 
+import importlib.util
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -14,7 +15,14 @@ from fastapi import HTTPException
 
 import db
 import kattis
-from kattis_client import extract_problem, problem_id_from_url, submission_result
+from kattis_client import (
+    LANGUAGES,
+    extract_problem,
+    file_name,
+    java_main_class,
+    problem_id_from_url,
+    submission_result,
+)
 
 
 class ParserTests(TestCase):
@@ -39,6 +47,27 @@ class ParserTests(TestCase):
         )
         self.assertEqual(result["details"], "missing identifier")
 
+    def test_file_names(self):
+        for language, extension in LANGUAGES.items():
+            self.assertTrue(file_name(language, "").endswith(extension))
+        for source, name in (
+            ("public class Solve { public static void main(String[] a) {} }", "Solve"),
+            ("class Edge {}\npublic final class Go { class In {} void main() {} }", "Go"),
+            ("class Edge { int x; }\nclass Run { static class P {} static void main(String[] a) {} }", "Run"),
+            ("class First {} class Second {}", "First"),
+            ("int x;", "Main"),
+        ):
+            self.assertEqual(java_main_class(source), name)
+
+    def test_bundled_client(self):
+        """The real client is present and still has what the adapter calls."""
+        spec = importlib.util.spec_from_file_location("bundled", kattis.BUNDLED_CLIENT)
+        client = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(client)
+        for name in ("main", "get_config", "login_from_config", "get_submission_status"):
+            self.assertTrue(callable(getattr(client, name)), name)
+        self.assertLessEqual(set(LANGUAGES), set(client._LANGUAGE_GUESS.values()))
+
 
 url = urlsplit(db.DATABASE_URL)
 
@@ -60,10 +89,19 @@ from pathlib import Path
 def get_submission_status(url, cookies):
     return {"testcase_index":3, "status_id":14}, None
 
+class Reply:
+    def __init__(self, status_code):
+        self.status_code = status_code
+
+def login_from_config(config):
+    assert config["kattis"]["hostname"] == "open.kattis.com"
+    return Reply({"fixture_test_token": 200, "old": 403}.get(config["user"]["token"], 500))
+
 def main():
     assert get_config()["kattis"]["hostname"] == "open.kattis.com"
     assert get_config()["user"]["token"] == "fixture_test_token"
-    assert sys.argv[2:6] == ["--problem","hello","--language","C++"]
+    assert sys.argv[2:4] == ["--problem","hello"]
+    print("language", sys.argv[5], Path(sys.argv[-1]).name)
     if "wrong" in Path(sys.argv[-1]).read_text():
         get_submission_status(None,None)
         print("Submission ID: 99\n\x1b[31mWrong Answer\x1b[0m")
@@ -71,6 +109,7 @@ def main():
         print("Submission ID: 100\n\x1b[32mAccepted\x1b[0m")
 """)
             with db.connect() as conn:
+                conn.execute("update kattis_jobs set state='done',source=null")
                 uid, other = [
                     conn.execute("insert into users default values returning id").fetchone()["id"]
                     for _ in range(2)
@@ -115,8 +154,24 @@ def main():
                     code=code,
                 )
 
-            ini = "[user]\nusername=test\ntoken=fixture_test_token\n[kattis]\nhostname=example.org"
-            request("connect", config=ini)
+            ini = "[user]\nusername=test\ntoken=fixture_test_token\n[kattis]\nhostname=open.kattis.com"
+            for config, status in (
+                (ini.replace("fixture_test_token", "old"), 400),
+                (ini.replace("fixture_test_token", "unreachable"), 502),
+                (ini.replace("open.kattis.com", "school.kattis.com"), 400),
+                ("hello", 400),
+                (None, 400),
+            ):
+                with self.assertRaises(HTTPException) as refused:
+                    request("connect", config=config)
+                self.assertEqual(refused.exception.status_code, status, config)
+                self.assertFalse(request("info")["connected"], "a key that fails is not saved")
+            self.assertEqual(request("connect", config=ini)["username"], "test")
+            info = request("info")
+            self.assertEqual((info["status"], info["username"]), ("Verified", "test"))
+            self.assertNotIn("fixture_test_token", str(info))
+            with patch.dict(os.environ, {"KATTIS_CREDENTIAL_KEY": Fernet.generate_key().decode()}):
+                self.assertEqual(request("info")["status"], "Rejected", "sealed with a lost key")
             job = str(uuid4())
             submit(job, "wrong")
             self.assertEqual(submit(job, "wrong")["state"], "queued")
@@ -135,6 +190,12 @@ def main():
             self.assertEqual(request("status", job=job)["failed_test_case"], 3)
             job = str(uuid4())
             submit(job, "correct")
+            hold = "update kattis_jobs set state=%s,claimed=now() where id=%s"
+            with db.connect() as conn:
+                conn.execute(hold, ("judging", job))
+            self.assertIsNone(kattis.process(), "look again soon while a job is being judged")
+            with db.connect() as conn:
+                conn.execute(hold, ("queued", job))
             kattis.process()
             self.assertEqual(request("status", job=job)["verdict"], "Accepted")
             with db.connect() as conn:

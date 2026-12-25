@@ -19,6 +19,11 @@ if __name__ == "__main__":
 
     # Inject a fresh config so the client never reads host or adjacent .kattisrc files.
     client.get_config = lambda: config
+
+    if arguments == ["--check-login"]:
+        print(f"KATTIS_LOGIN={client.login_from_config(config).status_code}")
+        sys.exit()
+
     get_status = getattr(client, "get_submission_status", None)
     if get_status is not None:
 

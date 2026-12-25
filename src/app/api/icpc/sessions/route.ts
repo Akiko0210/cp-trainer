@@ -42,10 +42,15 @@ export async function POST(req: Request) {
     300,
     Math.min(6 * 3600, Number(durationS) || 5 * 3600),
   );
+  // "do nothing" is a double-click: the partial unique index let the first one in.
   const session = await one(
     `insert into contest_sessions (user_id, set_id, duration_s)
-     values ($1, $2, $3) returning id, started_at, duration_s`,
+     values ($1, $2, $3) on conflict (user_id) where ended_at is null do nothing
+     returning id, started_at, duration_s`,
     [user.id, set.id, duration],
   );
+  if (!session) {
+    return NextResponse.json({ error: "A contest is already running." }, { status: 409 });
+  }
   return NextResponse.json(session);
 }

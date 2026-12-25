@@ -62,6 +62,7 @@ services:
       DATABASE_URL: postgresql://cp:${POSTGRES_PASSWORD}@db:5432/cp_trainer
       WORKER_TOKEN: ${WORKER_TOKEN}
       SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-30}
+      KATTIS_CREDENTIAL_KEY: ${KATTIS_CREDENTIAL_KEY:-}
     # Also no ports: the worker is internal. Its endpoints re-sync any member's
     # history and crawl Kattis, and the token is a second lock, not the first.
 

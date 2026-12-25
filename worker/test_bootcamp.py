@@ -177,9 +177,9 @@ class KattisInputTests(TestCase):
         with patch.dict(os.environ, {"KATTIS_CREDENTIAL_KEY": Fernet.generate_key().decode()}):
             for bad in (None, "", "not ini", "[user]\nusername=me", "[user]\nusername=\ntoken=t", "x" * 9000):
                 with self.subTest(bad and bad[:20]), self.assertRaises(HTTPException) as caught:
-                    kattis.config(bad, 1, "v")
+                    kattis.read_config(bad)
                 self.assertEqual(caught.exception.status_code, 400)
-            sealed = kattis.config("[user]\nusername=me\ntoken=hush", 1, "v")
+            sealed = kattis.seal(kattis.read_config("[user]\nusername=me\ntoken=hush"), 1, "v")
         self.assertNotIn(b"hush", sealed)
 
 
@@ -195,6 +195,8 @@ class KattisRoundTests(Base):
             values('kattis',%s,'P','https://x.test',false) returning id""",
             self.slug,
         )[0]["id"]
+        # The queue is shared, and each test judges the oldest job in it.
+        self.sql("update kattis_jobs set state='done',source=null")
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         script = Path(tmp.name) / "client.py"
@@ -205,7 +207,8 @@ class KattisRoundTests(Base):
         ):
             p.start()
             self.addCleanup(p.stop)
-        self.call("connect", config="[user]\nusername=me\ntoken=t")
+        with patch.object(kattis, "check_login", return_value=True):
+            self.call("connect", config="[user]\nusername=me\ntoken=t")
 
     def kattis_round(self, *players, **options):
         rid = self.round(self.gid, self.uid, judge="kattis", **options)
@@ -248,12 +251,39 @@ class KattisRoundTests(Base):
         self.sql("update camp_rounds set cancelled=true where id=%s", rid)
         self.refused(403, rid)
 
-    def test_code_limits_and_one_pending_job(self):
+    def test_code_limits_and_pending_jobs(self):
         rid = self.kattis_round(self.uid)
         for bad in ("", "  \n", None, "x" * 131073):
             self.refused(400, rid, code=bad)
+        with self.assertRaises(HTTPException) as refused:
+            self.call("submit", job=str(uuid4()), url="https://open.kattis.com/problems/" + self.slug,
+                      code="x", language="Brainf")
+        self.assertEqual(refused.exception.status_code, 400)
         self.submit(rid)
         self.refused(429, rid)
+        # A second problem needn't wait for the first, but one person can't fill the queue.
+        others = [str(uuid4()) for _ in range(3)]
+        for slug in others:
+            self.sql(
+                """insert into problem_catalog(source,external_id,title,url,active)
+                values('kattis',%s,'P','https://x.test',false)""",
+                slug,
+            )
+        self.submit(None, slug=others[0])
+        self.submit(None, slug=others[1])
+        self.refused(429, None, slug=others[2])
+
+    def test_language_reaches_kattis_and_the_record(self):
+        job = str(uuid4())
+        self.call("submit", job=job, url="https://open.kattis.com/problems/" + self.slug,
+                  code="print(1)", language="Python 3")
+        result = {"verdict": "Accepted", "submission_url": "https://open.kattis.com/submissions/901"}
+        with patch.object(kattis, "judge_submission", return_value=result) as judge:
+            kattis.process()
+        self.assertEqual(judge.call_args.args[-1], "Python 3")
+        self.assertEqual(self.call("status", job=job)["code"], "OK")
+        row = self.sql("select language from submissions where user_id=%s", self.uid)[0]
+        self.assertEqual(row["language"], "Python 3")
 
     def test_accepted_scores_and_practice_does_not(self):
         rid = self.kattis_round(self.uid)
@@ -282,7 +312,7 @@ class KattisRoundTests(Base):
     def test_stale_jobs_expire_without_being_sent(self):
         rid = self.kattis_round(self.uid)
         job = self.submit(rid)
-        self.sql("update kattis_jobs set created=now()-interval '3 minutes' where id=%s", job)
+        self.sql("update kattis_jobs set created=now()-interval '11 minutes' where id=%s", job)
         with patch.object(kattis, "judge_submission") as judge:
             kattis.process()
         judge.assert_not_called()

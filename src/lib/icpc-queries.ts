@@ -1,3 +1,4 @@
+import { rank, type Cell, type Entry, type Verdict } from "./contest-score";
 import { one, q } from "./db";
 
 /*
@@ -127,9 +128,6 @@ export type SetProblem = {
   ordering: number | null;
   solved: boolean;
   attempt_id: number | null;
-  attempt_started_at: string | null;
-  attempt_ended_at: string | null;
-  attempt_outcome: string | null;
 };
 
 export async function getSetDetail(userId: number, slug: string) {
@@ -144,20 +142,18 @@ export async function getSetDetail(userId: number, slug: string) {
   );
   if (!set) return null;
 
-  // Attempts are scoped to the CURRENT open session when there is one, so a
-  // fresh virtual contest starts with a clean board.
+  // The attempt is the practice timer, if one is running on this problem. What
+  // happened in a virtual contest comes from getContest instead.
   const problems = await q<SetProblem>(
     `select p.id, p.external_id, p.title, p.url, p.kattis_difficulty, sp.ordering,
             exists (select 1 from submissions s
                     where s.user_id = $1 and s.problem_id = p.id
                       and s.verdict = 'OK') as solved,
-            a.id as attempt_id, a.started_at as attempt_started_at,
-            a.ended_at as attempt_ended_at, a.outcome as attempt_outcome
+            a.id as attempt_id
      from contest_set_problems sp
      join problem_catalog p on p.id = sp.problem_id
      left join attempts a on a.problem_id = p.id and a.user_id = $1
-       and a.session_id = (select id from contest_sessions
-                           where user_id = $1 and ended_at is null)
+       and a.ended_at is null and a.session_id is null
      where sp.set_id = $2
      order by sp.ordering nulls last, p.external_id`,
     [userId, set.id],
@@ -174,51 +170,174 @@ export type OpenSession = {
   duration_s: number;
 };
 
+/** The running contest, if any. One whose time ran out is closed on the way. */
 export async function getOpenSession(userId: number): Promise<OpenSession | null> {
-  return one<OpenSession>(
+  const open = await one<OpenSession & { expired: boolean }>(
     `select cs.id, cs.set_id, s.slug as set_slug, s.name as set_name,
-            cs.started_at, cs.duration_s
+            cs.started_at, cs.duration_s,
+            cs.started_at + cs.duration_s * interval '1 second' <= now() as expired
      from contest_sessions cs join contest_sets s on s.id = cs.set_id
      where cs.user_id = $1 and cs.ended_at is null`,
     [userId],
   );
+  if (!open) return null;
+  if (open.expired) {
+    await closeSession(userId, open.id);
+    return null;
+  }
+  return open;
 }
 
-export type SessionResult = {
-  problem_id: number;
-  title: string;
-  url: string;
-  kattis_difficulty: number | null;
-  outcome: string | null;
-  solved: boolean;
-  // seconds from the contest start to the AC, i.e. the ICPC-style split
-  solved_at_s: number | null;
-  minutes_spent: number | null;
-  tags: string[];
-};
-
-export async function getSessionResults(
-  userId: number,
-  sessionId: number,
-): Promise<SessionResult[]> {
-  return q<SessionResult>(
-    `select p.id as problem_id, p.title, p.url, p.kattis_difficulty,
-            a.outcome, a.outcome = 'ac' as solved,
-            case when a.outcome = 'ac'
-              then extract(epoch from a.ended_at - cs.started_at)::int end as solved_at_s,
-            (extract(epoch from coalesce(a.ended_at, now()) - a.started_at) / 60)::int
-              as minutes_spent,
-            coalesce(array_agg(mi.tag) filter (where mi.tag is not null), '{}') as tags
-     from contest_sessions cs
-     join attempts a on a.session_id = cs.id
-     join problem_catalog p on p.id = a.problem_id
-     left join mistakes mi on mi.attempt_id = a.id
-     where cs.id = $1 and cs.user_id = $2
-     group by p.id, p.title, p.url, p.kattis_difficulty, a.outcome, a.ended_at,
-              a.started_at, cs.started_at
-     order by solved desc, solved_at_s nulls last`,
+/** Ends a contest now, or at its bell if that has already rung. */
+export async function closeSession(userId: number, sessionId: number) {
+  await q(
+    `with closed as (
+       update contest_sessions
+          set ended_at = least(now(), started_at + duration_s * interval '1 second')
+        where id = $1 and user_id = $2 and ended_at is null
+        returning id, ended_at)
+     update attempts a set ended_at = closed.ended_at, outcome = coalesce(a.outcome, 'gave_up')
+       from closed where a.session_id = closed.id and a.ended_at is null`,
     [sessionId, userId],
   );
+}
+
+/** A submission sent to the judge from here, whether or not it has a verdict yet. */
+export type ContestRun = {
+  id: string;
+  problem_id: number;
+  language: string;
+  at_s: number;
+  state: "queued" | "judging" | "done";
+  verdict: string | null;
+  /** Kattis's own wording, for the rare verdict with no code here. */
+  label: string | null;
+  failed_test_case: number | null;
+  details: string | null;
+  error: string | null;
+  submission_url: string | null;
+};
+
+export type ContestRow = {
+  id: number;
+  user_id: number;
+  name: string;
+  me: boolean;
+  place: number;
+  solved: number;
+  penalty: number;
+  cells: Record<number, Cell>;
+};
+
+export type Contest = {
+  id: number;
+  duration_s: number;
+  elapsed_s: number;
+  over: boolean;
+  board: ContestRow[];
+  runs: ContestRun[];
+  by_hand: number[];
+  tags: { problem_id: number; tag: string }[];
+};
+
+/*
+  One contest, with its scoreboard. Guildmates appear with their first run of the
+  same set, as it stood at the same point on the clock, so a virtual contest has
+  someone to race. What they do later stays unknown until the clock gets there.
+*/
+export async function getContest(
+  userId: number,
+  sessionId: number,
+): Promise<Contest | null> {
+  await getOpenSession(userId); // closes it if the bell has rung
+  const contest = await one<{
+    id: number;
+    set_id: number;
+    duration_s: number;
+    elapsed_s: number;
+    over: boolean;
+  }>(
+    `select id, set_id, duration_s, ended_at is not null as over,
+            case when ended_at is not null then duration_s
+              else least(duration_s, floor(extract(epoch from now() - started_at)))::int
+            end as elapsed_s
+     from contest_sessions where id = $1 and user_id = $2`,
+    [sessionId, userId],
+  );
+  if (!contest) return null;
+
+  const [entrants, runs, by_hand, tags] = await Promise.all([
+    q<Entry & { user_id: number; name: string }>(
+      `with rivals as (
+         select distinct on (cs.user_id) cs.id
+         from contest_sessions cs
+         where cs.set_id = $2 and cs.user_id <> $3
+           and exists (select 1 from guild_memberships me
+                       join guild_memberships them on them.guild_id = me.guild_id
+                       where me.user_id = $3 and them.user_id = cs.user_id)
+           and exists (select 1 from contest_runs r where r.session_id = cs.id)
+         order by cs.user_id, cs.started_at)
+       select cs.id, cs.user_id,
+              coalesce(u.display_name, u.cf_handle, u.github_login, 'Member') as name,
+              coalesce(json_agg(json_build_object(
+                'problem', r.problem_id, 'verdict', r.verdict, 'at_s', r.at_s))
+                filter (where r.problem_id is not null), '[]') as runs
+       from contest_sessions cs
+       join users u on u.id = cs.user_id
+       left join contest_runs r on r.session_id = cs.id and r.at_s <= $4
+       where cs.id = $1 or cs.id in (select id from rivals)
+       group by cs.id, u.id`,
+      [sessionId, contest.set_id, userId, contest.elapsed_s],
+    ),
+    q<ContestRun>(
+      `select j.id, j.problem_id, j.language, j.state,
+              floor(extract(epoch from j.created - cs.started_at))::int as at_s,
+              j.result->>'code' as verdict, j.result->>'verdict' as label,
+              (j.result->>'failed_test_case')::int as failed_test_case,
+              j.result->>'details' as details, j.result->>'error' as error,
+              j.result->>'submission_url' as submission_url
+       from contest_sessions cs
+       join contest_set_problems sp on sp.set_id = cs.set_id
+       join kattis_jobs j on j.user_id = cs.user_id and j.problem_id = sp.problem_id
+       where cs.id = $1 and j.created >= cs.started_at
+         and j.created < least(cs.ended_at, cs.started_at + cs.duration_s * interval '1 second')
+       order by j.created desc`,
+      [sessionId],
+    ),
+    q<{ problem_id: number }>(
+      `select distinct problem_id from attempts where session_id = $1 and outcome = 'ac'`,
+      [sessionId],
+    ),
+    q<{ problem_id: number; tag: string }>(
+      `select distinct a.problem_id, m.tag from attempts a
+       join mistakes m on m.attempt_id = a.id where a.session_id = $1`,
+      [sessionId],
+    ),
+  ]);
+  return {
+    id: contest.id,
+    duration_s: contest.duration_s,
+    elapsed_s: contest.elapsed_s,
+    over: contest.over,
+    board: rank(entrants).map((row) => ({ ...row, me: row.user_id === userId })),
+    runs,
+    by_hand: by_hand.map((r) => r.problem_id),
+    tags,
+  };
+}
+
+/** The most recent finished run of a set, for the results on its page. */
+export async function getLastSessionId(
+  userId: number,
+  setId: number,
+): Promise<number | null> {
+  const row = await one<{ id: number }>(
+    `select id from contest_sessions
+     where user_id = $1 and set_id = $2 and ended_at is not null
+     order by started_at desc limit 1`,
+    [userId, setId],
+  );
+  return row?.id ?? null;
 }
 
 export type PastSession = {
@@ -226,27 +345,28 @@ export type PastSession = {
   set_slug: string;
   set_name: string;
   started_at: string;
-  duration_s: number;
-  ended_at: string | null;
+  problems: number;
   solved: number;
-  attempted: number;
+  penalty: number;
 };
 
 export async function getPastSessions(
   userId: number,
   limit = 8,
 ): Promise<PastSession[]> {
-  return q<PastSession>(
+  const rows = await q<Omit<PastSession, "solved" | "penalty"> & { runs: Verdict[] }>(
     `select cs.id, s.slug as set_slug, s.name as set_name, cs.started_at,
-            cs.duration_s, cs.ended_at,
-            count(a.id) filter (where a.outcome = 'ac')::int as solved,
-            count(a.id)::int as attempted
-     from contest_sessions cs
-     join contest_sets s on s.id = cs.set_id
-     left join attempts a on a.session_id = cs.id
+            (select count(*) from contest_set_problems sp where sp.set_id = cs.set_id)::int as problems,
+            coalesce((select json_agg(json_build_object(
+               'problem', r.problem_id, 'verdict', r.verdict, 'at_s', r.at_s))
+               from contest_runs r where r.session_id = cs.id), '[]') as runs
+     from contest_sessions cs join contest_sets s on s.id = cs.set_id
      where cs.user_id = $1 and cs.ended_at is not null
-     group by cs.id, s.slug, s.name
      order by cs.started_at desc limit $2`,
     [userId, limit],
   );
+  return rows.map(({ runs, ...row }) => {
+    const [{ solved, penalty }] = rank([{ id: row.id, runs }]);
+    return { ...row, solved, penalty };
+  });
 }

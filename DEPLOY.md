@@ -610,30 +610,33 @@ GitHub OAuth application. Its callback must match the preview origin plus
    `pnpm db:deploy` before restarting either service. Migration 009 adds
    the camp tables, score views, membership cleanup, judged job storage and
    submission triggers. It does not import existing manual solves into contests.
+   Migration 010 adds the submission language and the view virtual contests are
+   scored from. It changes no existing rows.
 2. Seed Codeforces once with `pnpm seed` and, optionally, archived sets with
    `pnpm seed:icpc`. Run a single worker for the database. The existing
    rate limiter covers the arena and periodic imports together. Set
    `WORKER_URL` on Next and the same random `WORKER_TOKEN` on both services.
    Use a private network or TLS for this channel. Never log requests or
    enable body capture on either Kattis endpoint.
-3. The statement reader needs a token-protected worker. For real judging, mount
-   a reviewed, pinned copy of the [official client](https://github.com/Kattis/kattis-cli/blob/master/submit.py)
-   read-only. Set **worker-only** `KATTIS_SUBMIT_PY` to its absolute file path.
-   Generate a key once in the worker environment with
+3. The statement reader needs a token-protected worker. Judging needs one more
+   thing, an encryption key for members' Kattis accounts. The
+   [official client](worker/vendor/kattis_cli/README.md) ships with the worker,
+   pinned and unmodified. `KATTIS_SUBMIT_PY` is only for overriding it with
+   another copy, by absolute path. Generate the key once in worker/ with
    `uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`.
    Store it as `KATTIS_CREDENTIAL_KEY` in worker secrets separately from backups.
    Do not put that key in the web environment or a committed file. Run
    `uv sync --frozen` in worker/ and start the worker with these variables exported.
    The web image serves the vendored MathJax assets from public/. Rebuild
    both images when upgrading from the multi-guild branch.
-4. Check **Settings → Judge accounts**. Load a public statement. For an
-   authorized pilot account, submit Hello World, verify the verdict against
-   the private Kattis link, test a rejection and disconnect. Check the real
-   CLI interface and service permissions before offering hosted judging.
-   Credentials are verified on actual submission. The adapter injects a fixed
+4. Check **Settings → Kattis account**: it offers **Connect Kattis** once the
+   key is set. Connect your own account, start a set under **ICPC**, submit
+   Hello World, verify the verdict against the private Kattis link, test a
+   rejection and disconnect. Kattis is asked to accept an account before it is
+   saved, so a wrong key fails there and not mid-contest. The adapter injects a fixed
    Open Kattis host and an account configuration on stdin. It runs up to three
    isolated client subprocesses with a five-minute timeout. The app never
-   executes C++ locally. Configure OS resource limits for the worker.
+   executes submitted code locally. Configure OS resource limits for the worker.
 5. Exercise a short sprint with two full teams. Check `camp_attempts`,
    `camp_scores` and the live standings after sync. Verify a recurring marathon
    creates one successor with 60 rows in `camp_problems`. Watch for
@@ -662,7 +665,9 @@ GitHub OAuth application. Its callback must match the preview origin plus
 
 **Private pilot limits.** Link ownership is organizer-confirmed. Use a
 trusted roster. Kattis source is encrypted until claim and cleared on claim
-or cancellation. Jobs expire after two minutes queued or six minutes claimed.
+or cancellation. Each member can have three jobs waiting, one per
+problem, and the queue holds 60. Jobs expire after ten minutes queued or six
+minutes claimed.
 The queue marks interrupted jobs unresolved instead of sending them again.
 Confirm ambiguous results with Kattis before resubmitting. Compiler details
 are pruned hourly once seven days old while the judge runs. Disconnecting removes the
@@ -686,6 +691,7 @@ pnpm lint
 pnpm exec tsc --noEmit
 pnpm build
 pnpm test:bootcamp
+pnpm test:icpc
 pnpm test:deploy
 PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py worker/test_bootcamp.py -v
 BOOTCAMP_TEST_ORIGIN=http://127.0.0.1:3368 worker/.venv/bin/python scripts/bootcamp-smoke.py
@@ -693,6 +699,8 @@ BOOTCAMP_TEST_ORIGIN=http://127.0.0.1:3368 worker/.venv/bin/python scripts/bootc
 
 `pnpm test:bootcamp` needs Node 22.15 or later. It covers teams, permissions,
 scheduling, scoring, league points and the API against `DATABASE_URL`.
+`pnpm test:icpc` covers virtual contest scoring, the clock and late verdicts
+against the same database. Run the suites one after another, since they share it.
 `pnpm test:deploy` covers the Vercel build step, including a failed migration.
 It creates and drops its own databases on the server in `DATABASE_URL`.
 `worker/test_bootcamp.py` covers live polling, the weekly draw and Kattis

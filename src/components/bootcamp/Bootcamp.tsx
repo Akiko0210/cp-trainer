@@ -12,7 +12,7 @@ import {
   quiet,
   type Command,
 } from "./Controls";
-import { Training, Manage } from "./Training";
+import { Manage } from "./Manage";
 import LocalTime from "../LocalTime";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -171,9 +171,6 @@ function Rounds({ data }: { data: CampData }) {
                   const mine = results.get(r.id);
                   const upcoming = group === "Upcoming";
                   const url = pathFor(r.id);
-                  const tasks = data.assignments.filter(
-                    (a) => a.round_id === r.id && +new Date(a.due) > data.now,
-                  ).length;
                   return (
                     <li
                       key={r.id}
@@ -209,23 +206,13 @@ function Rounds({ data }: { data: CampData }) {
                         )}
                       </Link>
                       {!upcoming && (
-                        <div className="flex items-center gap-4 pb-3 text-sm font-medium text-accent-dk sm:py-3">
-                          {!!tasks && (
-                            <Link
-                              className="hover:underline"
-                              href={url + "?view=assignments"}
-                            >
-                              {tasks} due
-                            </Link>
-                          )}
-                          <Link
-                            className="py-2 hover:underline"
-                            aria-label={"Insights for " + r.title}
-                            href={url + "?view=insights"}
-                          >
-                            Insights
-                          </Link>
-                        </div>
+                        <Link
+                          className="py-3 text-sm font-medium text-accent-dk hover:underline"
+                          aria-label={"Insights for " + r.title}
+                          href={url + "?view=insights"}
+                        >
+                          Insights
+                        </Link>
                       )}
                     </li>
                   );
@@ -268,7 +255,7 @@ export default function Bootcamp({
 
     try {
       const response = await fetch(
-        endpoint + (roundId ? "&round=" + roundId : ""),
+        endpoint + "&assignments=0" + (roundId ? "&round=" + roundId : ""),
       );
       if (response.status === 401)
         throw new Error(
@@ -343,7 +330,6 @@ export default function Bootcamp({
       }
       if (action === "sync")
         setNotice("Checked your latest Codeforces submissions.");
-      if (action === "assign") setNotice("Assignment published.");
       if (action === "schedule") {
         setCreating(false);
         router.push(pathFor(result.selected));
@@ -393,7 +379,7 @@ export default function Bootcamp({
   const solo = round?.mode === "solo";
 
   const tabs = round
-    ? ["Problems", "Standings", "Insights", "Assignments"]
+    ? ["Problems", "Standings", "Insights"]
     : ["Rounds", "Teams", "League", ...(admin ? ["Manage"] : [])];
   const tab =
     tabs.find((t) => t.toLowerCase() === params.get("view")) ??
@@ -599,15 +585,6 @@ export default function Bootcamp({
                 </div>
               ))}
             </>
-          ) : tab === "Assignments" ? (
-            <Training
-              data={data}
-              round={round}
-              scores={scores}
-              admin={admin}
-              run={run}
-              change={(id) => router.push(pathFor(id) + "?view=assignments")}
-            />
           ) : tab === "Insights" ? (
             <Insights
               data={data}

@@ -635,12 +635,14 @@ GitHub OAuth application. Its callback must match the preview origin plus
    active. Reload `?view=insights` directly. Verify the ICPC curve ends at the
    team's distinct in-round solve count and that a comparison leaves the
    original line visible. For a marathon, check the three topic totals against
-   the standings. Check that your team appears exactly once in the topic preview,
+   **Overall** and the round standings. Select **Overall** and verify that all
+   60 problems appear. Check that your team appears exactly once per preview,
    including when it ranks below third. Open **Full standings** and check that
    repeated accepts and post-round solves leave its standings unchanged.
    The overview at `/api/guild/bootcamp?guild=<guild-id>`
    omits the problem, run and player details. Request those with `&round=<id>`.
-   This UI change only needs a web rebuild.
+   The web UI skips assignment data with `&assignments=0`. The legacy API
+   still supports assignments. No migration or data deletion is required.
 
 **Private pilot limits.** Link ownership is organizer-confirmed. Use a
 trusted roster. Kattis source is encrypted until claim and cleared on claim

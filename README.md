@@ -139,14 +139,15 @@ The header, dashboard and live stream follow the current selection:
    open to any member. For Codeforces, link each handle before registration
    and submit on Codeforces with that handle. For Kattis, open a problem from
    the round and submit in that editor. Only round-bound jobs score.
-3. Open a round from **Rounds** to view its problems, standings, insights
-   and assignments. Each marathon topic shows the top three teams by distinct
-   problems solved during the round. Your team is highlighted and appears below
-   the leaders if it falls outside the first three rows. On phones, select a
-   topic to see its leaders. **Full standings** lists all registered teams.
-   Tied teams share a place. Topic ranks award no extra league points.
-   **Unsolved** excludes later practice solves. **Retry** narrows that list to attempted
-   problems. Open a result to see the attempts for that problem.
+3. Open a round from **Rounds** to see problems, standings and insights.
+   A marathon has three topic cards and an **Overall** card. Overall adds
+   the three solve counts and shows all 60 problems when selected. Each
+   card lists the top three teams and highlights your team, showing it
+   below the leaders when needed. On narrow screens select a card to see
+   its leaders. **Full standings** lists every team. Ties share a place.
+   Only the overall placement earns league points.
+   **Unsolved** excludes later practice solves. **Retry** narrows that list to
+   attempted problems. Open a result to see the attempts for that problem.
 4. **Insights** starts with the registered team or individual. For spectators,
    the leader is the starting point. Select a competitor to compare, then
    select them again to remove the comparison. In ICPC and individual rounds
@@ -156,11 +157,7 @@ The header, dashboard and live stream follow the current selection:
    at a given minute. A marathon shows topic totals and weekly placement.
    Each problem counts once for the team, credited to its first solver.
    Post-round practice never changes the graph or the league.
-5. Under **Assignments**, organizers can use **Create assignment** and
-   **Publish assignment** to assign any subset of an unlocked
-   round to all entries, with a deadline through seven days after the finish.
-   The checklist includes eligible solves already made during that round.
-   **Manage** shows roster and sync status, role changes, seat removal and
+5. **Manage** shows roster and sync status, role changes, seat removal and
    the latest moderation reasons. Only leaders can appoint officers.
 
 | Format | Problems and duration | Ordering |

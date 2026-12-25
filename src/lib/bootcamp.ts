@@ -68,6 +68,7 @@ export async function getCamp(
   guild: number,
   user: number,
   round: number | null,
+  includeAssignments = false,
 ) {
   const [members, teams, invitations, rounds, scores, assignments, history] =
     await Promise.all([
@@ -106,17 +107,19 @@ export async function getCamp(
       where s.guild_id=$1 order by s.round_id,s.place,s.name`,
         [guild, user],
       ),
-      q<{
-        id: number;
-        round_id: number;
-        title: string;
-        due: string;
-        problems: number[];
-      }>(
-        `select a.id,a.round_id,a.title,a.due,to_json(a.problems) problems from camp_assignments a join camp_rounds r on r.id=a.round_id
+      includeAssignments
+        ? q<{
+            id: number;
+            round_id: number;
+            title: string;
+            due: string;
+            problems: number[];
+          }>(
+            `select a.id,a.round_id,a.title,a.due,to_json(a.problems) problems from camp_assignments a join camp_rounds r on r.id=a.round_id
          where r.guild_id=$1 and not r.cancelled order by a.due desc`,
-        [guild],
-      ),
+            [guild],
+          )
+        : undefined,
       q<{
         id: number;
         actor: number;

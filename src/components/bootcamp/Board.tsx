@@ -44,6 +44,8 @@ function verdict(code: string) {
   return verdictNames[code] ?? code.replaceAll("_", " ");
 }
 
+const OVERALL = "overall";
+
 function TopicCard({
   t,
   scores,
@@ -57,35 +59,44 @@ function TopicCard({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { rows, total } = useMemo(
-    () => topicStandings(t, data.problems, data.runs, scores),
+    // Marathon scores already count distinct in-round solves across all topics.
+    () =>
+      t === OVERALL
+        ? { rows: scores, total: data.problems.length }
+        : topicStandings(t, data.problems, data.runs, scores),
     [t, data.problems, data.runs, scores],
   );
   const mine = rows.find((r) => r.mine);
   const tied = mine && rows.some((r) => !r.mine && r.place === mine.place);
   const title = topic(t) + " standings";
   const leaders = rows.slice(0, 3);
-  const pinned = mine && !leaders.includes(mine) ? mine : undefined;
+  const pinned = mine && !leaders.some((row) => row.mine) ? mine : undefined;
   const shown = pinned ? [...leaders, pinned] : leaders;
   return (
     <div
       className={
-        "contents sm:flex sm:min-w-0 sm:flex-col sm:rounded-xl sm:border " +
+        "contents min-[860px]:flex min-[860px]:min-w-0 min-[860px]:flex-col min-[860px]:rounded-xl min-[860px]:border " +
         (active
-          ? "sm:border-accent sm:bg-accent-soft"
-          : "sm:border-line sm:hover:bg-card")
+          ? "min-[860px]:border-accent min-[860px]:bg-accent-soft"
+          : "min-[860px]:border-line min-[860px]:hover:bg-card")
       }
     >
       <button
         aria-pressed={active}
+        aria-label={
+          topic(t) +
+          " " +
+          (mine ? mine.solves + " / " + total : total + " problems")
+        }
         onClick={select}
-        className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-line p-2.5 text-left aria-pressed:border-accent aria-pressed:bg-accent-soft sm:rounded-b-none sm:border-0 sm:p-4 sm:pb-2"
+        className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-line px-1.5 py-2.5 text-left min-[400px]:px-2.5 aria-pressed:border-accent aria-pressed:bg-accent-soft min-[860px]:rounded-b-none min-[860px]:border-0 min-[860px]:p-4 min-[860px]:pb-2"
       >
-        <span className="flex w-full grow flex-col justify-between gap-1 text-xs font-medium lg:flex-row lg:flex-wrap lg:items-baseline sm:text-base">
+        <span className="flex w-full grow flex-col justify-between gap-1 text-xs font-medium min-[1140px]:flex-row min-[1140px]:flex-wrap min-[1140px]:items-baseline sm:text-sm">
           <span className="[overflow-wrap:anywhere]">
             {t === "dp" ? (
               <>
-                <span className="max-[354px]:sr-only">{topic(t)}</span>
-                <span aria-hidden className="min-[355px]:hidden">
+                <span className="max-[476px]:sr-only">{topic(t)}</span>
+                <span aria-hidden className="min-[476px]:hidden">
                   DP
                 </span>
               </>
@@ -93,8 +104,18 @@ function TopicCard({
               topic(t)
             )}
           </span>
-          <span className="num text-xs text-muted sm:text-sm">
-            {mine ? mine.solves + " / " + total : total + " problems"}
+          <span className="num text-xs text-muted min-[860px]:text-sm whitespace-nowrap">
+            {mine ? (
+              <>
+                {mine.solves}
+                <span className="mx-0.5 sm:mx-1">/</span>
+                {total}
+              </>
+            ) : (
+              <>
+                {total} <span className="max-sm:sr-only">problems</span>
+              </>
+            )}
           </span>
         </span>
         {mine && (
@@ -110,8 +131,8 @@ function TopicCard({
       </button>
       <div
         className={
-          "relative order-last col-span-3 flex-1 flex-col rounded-xl border border-line bg-card px-2 py-1 sm:order-none sm:rounded-none sm:border-0 sm:bg-transparent sm:px-2.5 sm:pt-0 " +
-          (active ? "flex" : "hidden sm:flex")
+          "relative order-last col-span-full flex-1 flex-col rounded-xl border border-line bg-card px-2 py-1 min-[860px]:order-none min-[860px]:rounded-none min-[860px]:border-0 min-[860px]:bg-transparent min-[860px]:px-2.5 min-[860px]:pt-0 " +
+          (active ? "flex" : "hidden min-[860px]:flex")
         }
       >
         {rows.length > 0 ? (
@@ -253,9 +274,8 @@ export function Board({ data, round, scores }: Props) {
   const sprint = round.mode === "sprint";
   const params = useSearchParams();
   const requested = params.get("topic");
-  const lane = marathon
-    ? (round.topics.find((t) => t === requested) ?? round.topics[0])
-    : "";
+  const lanes = marathon ? [...round.topics, OVERALL] : [];
+  const lane = requested && lanes.includes(requested) ? requested : lanes[0];
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState<number>();
@@ -276,7 +296,7 @@ export function Board({ data, round, scores }: Props) {
   ];
   const visible = rows.filter(
     ({ p, attempts, accepted, claimed }) =>
-      (!lane || p.topic === lane) &&
+      (!lane || lane === OVERALL || p.topic === lane) &&
       p.title.toLowerCase().includes(query.trim().toLowerCase()) &&
       (filter === "All" ||
         (filter === "Unclaimed"
@@ -288,8 +308,8 @@ export function Board({ data, round, scores }: Props) {
   return (
     <section aria-label="Round problems">
       {marathon && (
-        <div className="mb-5 grid grid-cols-3 gap-2 sm:gap-3">
-          {round.topics.map((t) => (
+        <div className="mb-5 grid grid-cols-4 gap-1.5 sm:gap-3">
+          {lanes.map((t) => (
             <TopicCard
               key={t}
               t={t}
@@ -365,8 +385,15 @@ export function Board({ data, round, scores }: Props) {
                   <span className="ml-1 text-xs text-muted" aria-hidden>
                     ↗
                   </span>
+                  {lane === OVERALL && (
+                    <span className="hidden text-xs font-normal text-muted sm:block">
+                      {topic(p.topic)}
+                    </span>
+                  )}
                   <span className="block text-xs font-normal text-muted sm:hidden">
-                    {[p.rating, by].filter(Boolean).join(" · ")}
+                    {[lane === OVERALL && topic(p.topic), p.rating, by]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                 </a>
                 <span className="hidden tabular-nums text-muted sm:block">

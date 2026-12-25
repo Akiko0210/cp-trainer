@@ -24,7 +24,12 @@ async function handle(req: Request) {
   }
   if (req.method === "GET")
     return Response.json(
-      await getCamp(guild.id, user.id, guildIdFrom(params.get("round"))),
+      await getCamp(
+        guild.id,
+        user.id,
+        guildIdFrom(params.get("round")),
+        params.get("assignments") !== "0",
+      ),
     );
   const body =
     req.headers.get("Content-Type")?.startsWith("application/json") &&

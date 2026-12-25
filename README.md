@@ -517,22 +517,36 @@ mirrored — so it is the one judge the calendar can't carry.
 165 real contest sets — World Finals, regionals, qualifiers — ingested from
 open.kattis.com by [seed_icpc.py](worker/seed_icpc.py). (The crawl finds 171
 sources; six are Code Jam and similar, dropped by the classifier in
-[icpc_taxonomy.py](worker/icpc_taxonomy.py).) Run a set as a **virtual
-contest**: one countdown clock over the whole set, one problem at a time, splits
-measured from the start, then an ICPC-style summary (solved count, penalty, per
-problem splits) with one-tap mistake tagging on the ones that got away.
+[icpc_taxonomy.py](worker/icpc_taxonomy.py).)
 
-**Open Kattis editor** accepts a problem URL, renders the sanitized statement,
-samples and math, and accepts C++ submissions via the official Python client.
-Paste the contents of your own .kattisrc under **Kattis connection**. Each
-account has separate encrypted credentials. Disconnecting cancels queued
-submissions. Keep the editor open for errors, verdicts, a private submission
-link and a failing case number when Kattis supplies one. See [setup](DEPLOY.md#bootcamp-and-open-kattis).
+**Virtual contest.** Open a set and start it: five hours by default, one clock,
+problems lettered A, B, C. The statement sits beside the editor, submissions go
+to Kattis from your own account, and the verdict comes back to the same page.
+Any language on the list works, code is kept as you type, and a reload returns
+to the running contest.
 
-CP Trainer does not scrape Kattis accounts or historical submissions. Personal
-practice also supports marking a solve manually. Manual evidence stays separate
-from judged submissions (`manual` and `kattis_cli`). Only judge-backed results
-can score in a bootcamp. Personal solved totals count distinct problem IDs.
+Scoring is ICPC's: most solved, then lowest penalty. A solve costs the minute it
+was submitted plus 20 for each rejected try before it. Compile errors are free,
+and so are tries on problems never solved. A submission counts when it was sent
+inside the window, even if the verdict arrives after the end. The scoreboard
+replays each guildmate's first run of the same set at the same point on the
+clock. Nothing is stored as a score: [contest-score.ts](src/lib/contest-score.ts)
+ranks the judged submissions themselves, so the page can't disagree with them.
+Afterwards the results stay on the set page, with mistake tagging for problems
+you tried and didn't solve.
+
+**Connecting Kattis.** Starting a contest asks for it once, in two steps:
+download your key file (`.kattisrc`) from Kattis, then drop it in. The key is
+checked with Kattis before it is saved, stored encrypted, and removable under
+**Settings → Kattis account**. You can also start without it, submit on Kattis
+yourself and mark each solve by hand. The same editor opens any single problem
+from its URL. The operator sets one key to turn judging on, see
+[setup](DEPLOY.md#bootcamp-and-open-kattis).
+
+CP Trainer does not scrape Kattis accounts or historical submissions. Solves
+marked by hand stay separate from judged ones (`manual` and `kattis_cli`), and
+only judged ones can score in a bootcamp. Personal solved totals count distinct
+problem IDs.
 
 ICPC problems stay out of the mastery model on purpose — Kattis carries no
 topic tags and its 1–10 difficulty is not CF-comparable, so mixing it in would

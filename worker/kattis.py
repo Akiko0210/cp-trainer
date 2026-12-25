@@ -17,11 +17,20 @@ from lxml import etree
 from psycopg.types.json import Jsonb
 
 import db
-from kattis_client import KATTIS, extract_problem, judge_submission, problem_id_from_url
+from kattis_client import (
+    KATTIS,
+    LANGUAGES,
+    check_login,
+    extract_problem,
+    judge_submission,
+    problem_id_from_url,
+)
 
 router = APIRouter()
 pending = asyncio.Event()
-script = Path(os.environ.get("KATTIS_SUBMIT_PY", "")).resolve()
+# The official client ships with the worker. The variable points at a different copy.
+BUNDLED_CLIENT = Path(__file__).with_name("vendor") / "kattis_cli" / "submit.py"
+script = Path(os.environ.get("KATTIS_SUBMIT_PY") or BUNDLED_CLIENT).resolve()
 log = logging.getLogger("kattis")
 verdicts = {
     "Accepted": "OK",
@@ -47,18 +56,57 @@ def enabled():
         return False
 
 
-def config(text, uid, version):
+def read_config(text):
     try:
         if not isinstance(text, str) or len(text.encode()) > 8192:
             raise ValueError
         ini = configparser.ConfigParser(interpolation=None)
         ini.read_string(text.strip().removeprefix("\ufeff"))
         account = {key: ini.get("user", key).strip() for key in ("username", "token")}
+        host = ini.get("kattis", "hostname", fallback="open.kattis.com").strip().lower()
         if not all(account.values()):
             raise ValueError
     except (configparser.Error, ValueError):
-        raise HTTPException(400, "Paste a .kattisrc with username and token.") from None
+        raise HTTPException(
+            400, "That isn't a Kattis key file. It should start with [user] and contain a token."
+        ) from None
+    if host != "open.kattis.com":
+        raise HTTPException(
+            400, "That key file is for a different Kattis site. Download the one from open.kattis.com."
+        )
+    return account
+
+
+def seal(account, uid, version):
     return keys().encrypt(json.dumps(dict(owner=uid, version=str(version), **account)).encode())
+
+
+def username(credentials):
+    try:
+        return json.loads(keys().decrypt(bytes(credentials)))["username"]
+    except (InvalidToken, KeyError, ValueError):
+        return None
+
+
+def connect(uid, text):
+    """Ask Kattis before saving, so a wrong file is caught here and not mid-contest."""
+    if not enabled():
+        raise HTTPException(503, "The Kattis judge is disabled on this worker.")
+    account = read_config(text)
+    accepted = check_login(script, json.dumps(account))
+    if accepted is None:
+        raise HTTPException(502, "Kattis didn't answer, so nothing was saved. Try again in a minute.")
+    if not accepted:
+        raise HTTPException(400, "Kattis didn't accept this key. Download a fresh file and try again.")
+    version = uuid.uuid4()
+    with db.connect() as conn:
+        conn.execute(
+            """insert into kattis_connections(user_id,credentials,version,status)
+            values(%s,%s,%s,'Verified') on conflict(user_id) do update set
+            credentials=excluded.credentials,version=excluded.version,status=excluded.status""",
+            (uid, seal(account, uid, version), version),
+        )
+    return {"connected": True, "enabled": True, "status": "Verified", "username": account["username"]}
 
 
 @lru_cache(maxsize=64)
@@ -119,6 +167,8 @@ def handle(body):
             with db.connect() as conn:
                 problem["round"] = event(conn, rid, uid, slug)
         return problem
+    if action == "connect":
+        return connect(uid, body.get("config"))
     with db.connect() as conn:
         if action in ("status", "submit"):
             try:
@@ -134,32 +184,32 @@ def handle(body):
                 raise HTTPException(404, "No submission found.")
         conn.execute("select id from users where id=%s for update", (uid,))
         account = conn.execute(
-            "select version,status from kattis_connections where user_id=%s", (uid,)
+            "select version,status,credentials from kattis_connections where user_id=%s", (uid,)
         ).fetchone()
         if action == "info":
+            name = username(account["credentials"]) if account and enabled() else None
+            status = account and account["status"]
+            if account and enabled() and not name:
+                status = "Rejected"  # Encrypted with a key this worker no longer has.
             return {
                 "connected": bool(account),
                 "enabled": enabled(),
-                "status": account and account["status"],
+                "status": status,
+                "username": name,
             }
         if action == "disconnect":
             conn.execute("delete from kattis_connections where user_id=%s", (uid,))
             return {"connected": False}
         if not enabled():
             raise HTTPException(503, "The Kattis judge is disabled on this worker.")
-        if action == "connect":
-            version = uuid.uuid4()
-            conn.execute(
-                """insert into kattis_connections(user_id,credentials,version) values(%s,%s,%s)
-                on conflict(user_id) do update set credentials=excluded.credentials,version=excluded.version,status='Saved'""",
-                (uid, config(body.get("config"), uid, version), version),
-            )
-            return {"connected": True}
         if action != "submit" or not account:
             raise HTTPException(400, "Connect a Kattis account first.")
         code = body.get("code")
         if not isinstance(code, str) or not code.strip() or len(code.encode()) > 131072:
-            raise HTTPException(400, "Provide up to 128 KiB of C++ code.")
+            raise HTTPException(400, "Provide up to 128 KiB of code.")
+        language = body.get("language", "C++")
+        if language not in LANGUAGES:
+            raise HTTPException(400, "Choose one of: " + ", ".join(LANGUAGES) + ".")
         if rid:
             event(conn, rid, uid, slug)
         problem = conn.execute(
@@ -171,17 +221,23 @@ def handle(body):
         conn.execute("select pg_advisory_xact_lock(749302)")
         if conn.execute("select from kattis_jobs where id=%s", (job,)).fetchone():
             raise HTTPException(409, "Submission already received. Check its status.")
-        if conn.execute(
-            """select count(*)>=60 or count(*) filter(where user_id=%s)>0 as full
+        queue = conn.execute(
+            """select count(*)>=60 as full, count(*) filter(where user_id=%s)>=3 as busy,
+            coalesce(bool_or(user_id=%s and problem_id=%s),false) as repeat
             from kattis_jobs where state in ('queued','judging')""",
-            (uid,),
-        ).fetchone()["full"]:
-            raise HTTPException(429, "Another submission is pending or the queue is full.")
+            (uid, uid, problem["id"]),
+        ).fetchone()
+        if queue["repeat"]:
+            raise HTTPException(429, "Your last submission to this problem is still being judged.")
+        if queue["busy"]:
+            raise HTTPException(429, "Three of your submissions are still being judged. Wait for one.")
+        if queue["full"]:
+            raise HTTPException(429, "The judging queue is full. Try again in a minute.")
         source = keys().encrypt(json.dumps([uid, str(job), code]).encode())
         conn.execute(
-            """insert into kattis_jobs(id,user_id,version,problem_id,round_id,source)
-            values(%s,%s,%s,%s,%s,%s)""",
-            (job, uid, account["version"], problem["id"], rid, source),
+            """insert into kattis_jobs(id,user_id,version,problem_id,round_id,source,language)
+            values(%s,%s,%s,%s,%s,%s,%s)""",
+            (job, uid, account["version"], problem["id"], rid, source, language),
         )
         return {"state": "queued"}
 
@@ -202,6 +258,9 @@ async def dispatch(request: Request):
 
 
 def finish(job, result):
+    verdict = verdicts.get(result.get("verdict"))
+    if verdict:
+        result["code"] = verdict
     with db.connect() as conn:
         if not conn.execute(
             """update kattis_jobs set state='done',source=null,result=%s
@@ -209,7 +268,6 @@ def finish(job, result):
             (Jsonb(result), job["id"]),
         ).fetchone():
             return
-        verdict = verdicts.get(result.get("verdict"))
         if verdict or "rejected your credentials" in result.get("error", ""):
             conn.execute(
                 "update kattis_connections set status=%s where user_id=%s and version=%s",
@@ -221,9 +279,9 @@ def finish(job, result):
         uid, pid, rid = job["user_id"], job["problem_id"], job["round_id"]
         conn.execute(
             """insert into submissions(user_id,problem_id,submitted_at,source,
-            external_submission_id,verdict,language) values(%s,%s,%s,'kattis_cli',%s,%s,'C++')
+            external_submission_id,verdict,language) values(%s,%s,%s,'kattis_cli',%s,%s,%s)
             on conflict do nothing""",
-            (uid, pid, job["created"], external, verdict),
+            (uid, pid, job["created"], external, verdict, job["language"]),
         )
         if rid:
             conn.execute(
@@ -241,9 +299,10 @@ def finish(job, result):
 
 def process():
     with db.connect() as conn:
-        conn.execute("""update kattis_jobs set source=null,state='done',
-            result='{"error":"Queue expired or judging interrupted. Check Kattis before resubmitting."}'
-            where (state='queued' and created<now()-interval '2 minutes')
+        conn.execute("""update kattis_jobs set source=null,state='done',result=case state
+            when 'queued' then '{"error":"The queue expired before this was sent. Submit it again."}'::jsonb
+            else '{"error":"Judging was interrupted. Check Kattis before resubmitting."}'::jsonb end
+            where (state='queued' and created<now()-interval '10 minutes')
                or (state='judging' and claimed<now()-interval '6 minutes')""")
         job = conn.execute("""select j.*,c.credentials,p.external_id from kattis_jobs j
             join kattis_connections c on c.user_id=j.user_id and c.version=j.version
@@ -269,7 +328,9 @@ def process():
             or job_id != str(job["id"])
         ):
             raise InvalidToken
-        result = judge_submission(script, job["external_id"], code, json.dumps(account))
+        result = judge_submission(
+            script, job["external_id"], code, json.dumps(account), job["language"]
+        )
     except (InvalidToken, ValueError, KeyError):
         result = {"error": "Unable to unlock this account or job. Reconnect and retry."}
     if "error" in result:

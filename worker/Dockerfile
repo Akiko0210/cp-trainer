@@ -14,6 +14,8 @@ COPY worker/pyproject.toml worker/uv.lock* ./
 RUN uv sync --frozen --no-dev || uv sync --no-dev
 
 COPY worker/*.py ./
+# The official Kattis client. Submissions run through it.
+COPY worker/vendor ./vendor
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \

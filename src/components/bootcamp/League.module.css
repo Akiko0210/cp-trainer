@@ -1,0 +1,81 @@
+/* Keep the detail pane at its final width while the standings make room. */
+.split {
+  --pane: min(43%, 28rem);
+  --slide: 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  display: flex;
+  align-items: flex-start;
+  overflow-x: clip;
+}
+
+.rows {
+  min-width: 0;
+  flex: 0 0 100%;
+  transition: flex-basis var(--slide);
+}
+
+.panel {
+  position: sticky;
+  top: 7rem;
+  flex: 0 0 var(--pane);
+  min-width: 0;
+  padding-left: 1rem;
+  visibility: hidden;
+  max-height: 0;
+  overflow: hidden;
+  transition:
+    visibility 0s 240ms,
+    max-height 0s 240ms;
+}
+
+.split[data-open="true"] .rows {
+  flex-basis: calc(100% - var(--pane));
+}
+
+.split[data-open="true"] .panel {
+  visibility: visible;
+  max-height: calc(100dvh - 8rem);
+  overflow-y: auto;
+  transition: none;
+}
+
+.panel button {
+  scroll-margin-top: 8rem;
+}
+
+@media (max-width: 799px) {
+  .split {
+    --pane: 100%;
+  }
+  .rows,
+  .panel {
+    position: static;
+    padding-left: 0;
+    transition:
+      transform var(--slide),
+      visibility 0s 240ms,
+      max-height 0s 240ms;
+  }
+  .split[data-open="true"] .rows {
+    flex-basis: 100%;
+    transform: translateX(-100%);
+    visibility: hidden;
+    max-height: 0;
+    overflow: hidden;
+  }
+  .split[data-open="false"] .rows,
+  .split[data-open="true"] .panel {
+    max-height: none;
+    overflow: visible;
+    transition: transform var(--slide);
+  }
+  .split[data-open="true"] .panel {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .split .rows,
+  .split .panel {
+    transition: none !important;
+  }
+}

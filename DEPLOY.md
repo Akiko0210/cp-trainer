@@ -644,10 +644,12 @@ GitHub OAuth application. Its callback must match the preview origin plus
    The web UI skips assignment data with `&assignments=0`. The legacy API
    still supports assignments. No migration or data deletion is required.
 7. Verify **League** totals against finished team rounds and check that tied
-   teams share a rank. In **Manage**, confirm that only leaders see a role
-   action. On a test roster, promote and demote a member and verify that their
-   team and registrations stay intact. The roster removal API remains available
-   to organizers even though the button is hidden.
+   teams share a rank. Select a team on desktop and mobile. Check that
+   the panel shows the correct total for the selected format, and that a
+   recent finish opens that round’s standings. In **Manage**, confirm that
+   only leaders see a role action. On a test roster, promote and demote a
+   member and verify that their team and registrations stay intact. The roster
+   removal API remains available to organizers even though the button is hidden.
 
 **Private pilot limits.** Link ownership is organizer-confirmed. Use a
 trusted roster. Kattis source is encrypted until claim and cleared on claim

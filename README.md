@@ -158,9 +158,10 @@ The header, dashboard and live stream follow the current selection:
    at a given minute. A marathon shows topic totals and weekly placement.
    Each problem counts once for the team, credited to its first solver.
    Post-round practice never changes the graph or the league.
-5. **League** ranks teams by points from finished team rounds. Filter by
-   format and select a team to see each round’s placement and points. Select
-   a round to open its standings. Equal point totals share a rank.
+5. **League** ranks teams by points from finished team rounds. Equal totals
+   share a rank. The crown counts wins. Filter by format or select a team to
+   see its points breakdown and five most recent finishes. Select a finish
+   to open that round’s standings. Close the panel with × or Escape.
 6. **Manage** lets leaders and officers review the roster and change history.
    Only the leader sees **Make officer** and **Remove officer**. Both actions
    record a reason and leave team membership and registrations unchanged.

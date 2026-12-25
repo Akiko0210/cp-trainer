@@ -90,7 +90,7 @@ export default function Nav({
           })}
         </nav>
 
-        <div className="ml-auto flex items-center gap-2 sm:gap-3">
+        <div className="ml-auto flex items-center gap-1 min-[350px]:gap-2 sm:gap-3">
           {/* Streak first: it's the one number here that can be lost today. */}
           {streak && <StreakChip initial={streak} />}
           {/* Your standing among your guild, on every page — same visual family

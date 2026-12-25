@@ -103,7 +103,18 @@ export function Board({ data, round, scores }: Props) {
                 className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-line p-2.5 text-left hover:bg-card aria-pressed:border-accent aria-pressed:bg-accent-soft sm:p-4"
               >
                 <span className="flex w-full grow flex-col justify-between gap-1 text-xs font-medium sm:flex-row sm:flex-wrap sm:items-baseline sm:text-base">
-                  <span className="[overflow-wrap:anywhere]">{topic(t)}</span>
+                  <span className="[overflow-wrap:anywhere]">
+                    {t === "dp" ? (
+                      <>
+                        <span className="max-[354px]:sr-only">{topic(t)}</span>
+                        <span aria-hidden className="min-[355px]:hidden">
+                          DP
+                        </span>
+                      </>
+                    ) : (
+                      topic(t)
+                    )}
+                  </span>
                   <span className="num text-xs text-muted sm:text-sm">
                     {mine
                       ? count + " / " + set.length

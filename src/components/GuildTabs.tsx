@@ -33,19 +33,8 @@ export default function GuildTabs({
 }) {
   const pathname = usePathname();
 
-  if (
-    bootcamp &&
-    (pathname === "/guild" || pathname.startsWith("/guild/rounds/"))
-  )
-    return null;
+  if (bootcamp) return null;
 
-  const tabs: typeof TABS = bootcamp
-    ? [
-        { href: "/guild", label: "Bootcamp" },
-        { href: "/guild/standings", label: "Members" },
-        ...TABS.slice(1),
-      ]
-    : TABS;
   return (
     <nav
       aria-label="Guild"
@@ -54,7 +43,7 @@ export default function GuildTabs({
       // different things.
       className="mb-6 -mx-1 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
-      {tabs.map((tab) => {
+      {TABS.map((tab) => {
         // Exact match only: /guild must not light up on /guild/duels. Only
         // the tab that owns nested pages matches by prefix.
         const active =

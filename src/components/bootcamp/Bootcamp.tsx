@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGuildLive } from "../GuildLive";
-import type { CampData, Round, Score } from "@/lib/bootcamp";
+import type { CampData, Round } from "@/lib/bootcamp";
 import {
   Schedule,
   Teams,
@@ -12,6 +12,7 @@ import {
   quiet,
   type Command,
 } from "./Controls";
+import { League } from "./League";
 import { Manage } from "./Manage";
 import LocalTime from "../LocalTime";
 import Link from "next/link";
@@ -49,108 +50,6 @@ function Countdown({ target, now }: { target: number; now: number }) {
   }, []);
   return <span className="num text-lg">{clock(target - now - elapsed)}</span>;
 }
-function League({
-  data,
-  open,
-}: {
-  data: CampData;
-  open: (id: number) => void;
-}) {
-  const [mode, setMode] = useState("all");
-  const rounds = new Map(
-    data.rounds
-      .filter(
-        (r) =>
-          r.mode !== "solo" &&
-          (mode === "all" || mode === r.mode) &&
-          phase(r, data.now) === "Finished",
-      )
-      .map((r) => [r.id, r]),
-  );
-  const teams = new Map<
-    number,
-    { name: string; results: Score[]; total: number }
-  >();
-  for (const team of data.teams)
-    teams.set(team.id, { name: team.name, results: [], total: 0 });
-  for (const score of data.scores) {
-    if (!score.team_id || !rounds.has(score.round_id)) continue;
-    const row = teams.get(score.team_id) ?? {
-      name: score.name,
-      results: [],
-      total: 0,
-    };
-    row.results.push(score);
-    row.total += score.points;
-    teams.set(score.team_id, row);
-  }
-  const board = [...teams.entries()].sort((a, b) => b[1].total - a[1].total);
-  return (
-    <section className={box}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-display text-xl font-semibold">Team league</h2>
-        <div className="flex flex-wrap gap-1">
-          {(["all", "sprint", "marathon", "icpc"] as const).map((m) => (
-            <button
-              key={m}
-              aria-pressed={mode === m}
-              className="rounded-lg px-3 py-2 font-medium text-muted hover:text-ink aria-pressed:bg-accent-soft aria-pressed:text-accent-dk"
-              onClick={() => setMode(m)}
-            >
-              {m === "all" ? "All" : formats[m][0]}
-            </button>
-          ))}
-        </div>
-      </div>
-      <details className="my-3 text-muted">
-        <summary className="cursor-pointer text-xs">League scoring</summary>
-        <p className="mt-2">
-          First place earns 10 points, second 7, third 5 and other scoring teams
-          2. Tied teams earn the same points.
-        </p>
-      </details>
-      {board.map(([id, t]) => (
-        <details key={id} className="border-t border-line py-3">
-          <summary className="cursor-pointer">
-            <span className="num mr-3 text-muted">
-              #{1 + board.findIndex(([, v]) => v.total === t.total)}
-            </span>
-            <strong className="break-words">{t.name}</strong>
-            <span className="num float-right">{t.total} pts</span>
-            <div className="ml-5 mt-1 text-xs text-muted">
-              {t.results.length} rounds ·{" "}
-              {t.results.filter((s) => s.points === 10).length} wins ·{" "}
-              {t.results.reduce((n, s) => n + s.solves, 0)} solves
-            </div>
-            <div className="ml-5 mt-2 h-1.5 rounded-full bg-line">
-              <div
-                className="h-full rounded-full bg-accent"
-                style={{
-                  width: (100 * t.total) / Math.max(1, board[0][1].total) + "%",
-                }}
-              />
-            </div>
-          </summary>
-          {t.results.map((s) => (
-            <button
-              key={s.id}
-              className="mt-2 flex w-full justify-between gap-2 text-left text-accent-dk"
-              onClick={() => open(s.round_id)}
-            >
-              {rounds.get(s.round_id)?.title} · #{s.place} ↗
-              <span>+{s.points}</span>
-            </button>
-          ))}
-          {!t.results.length && (
-            <p className="mt-2 text-muted">No completed rounds yet.</p>
-          )}
-        </details>
-      ))}
-      {!board.length && "Create teams to start the league."}
-    </section>
-  );
-}
-
 const pathFor = (id: number) => "/guild/rounds/" + id;
 function Rounds({ data }: { data: CampData }) {
   if (!data.rounds.length)
@@ -611,33 +510,11 @@ export default function Bootcamp({
         ) : tab === "Teams" ? (
           <Teams data={data} me={me} run={run} />
         ) : tab === "League" ? (
-          <League data={data} open={(id) => router.push(pathFor(id))} />
+          <League data={data} teamId={me.team} />
         ) : (
           <Rounds data={data} />
         )}
       </fieldset>
-      {!round && !creating && (
-        <nav
-          aria-label="Guild activities"
-          className="flex flex-wrap gap-x-6 gap-y-2 border-t border-line py-4 text-muted"
-        >
-          {[
-            ["standings", "Members"],
-            ["champions", "Champions"],
-            ["duels", "Duels"],
-            ["contests", "Contests"],
-            ["battles", "Battle arena"],
-          ].map(([href, name]) => (
-            <Link
-              key={href}
-              className="py-1 hover:text-ink"
-              href={"/guild/" + href}
-            >
-              {name}
-            </Link>
-          ))}
-        </nav>
-      )}
     </section>
   );
 }

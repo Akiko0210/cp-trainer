@@ -1,6 +1,14 @@
+import { useEffect, useRef, useState } from "react";
 import type { CampData, Member } from "@/lib/bootcamp";
 import LocalTime from "../LocalTime";
-import { quiet, box, type Command } from "./Controls";
+import { action, quiet, field, type Command } from "./Controls";
+
+const roleOrder = ["leader", "officer", "member"];
+const changes: Record<string, string> = {
+  promote: "made an officer",
+  demote: "returned to member",
+  remove: "removed from the team",
+};
 
 export function Manage({
   me,
@@ -11,78 +19,189 @@ export function Manage({
   data: CampData;
   run: Command;
 }) {
+  const [target, setTarget] = useState<Member>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (target) dialog.current?.showModal();
+  }, [target]);
+  const [showHistory, setShowHistory] = useState(false);
   const members = new Map(data.members.map((m) => [m.id, m.name]));
-  function moderate(m: Member, name: "remove" | "promote" | "demote") {
-    const reason = prompt(
-      (name === "remove"
-        ? "Remove " +
-          m.name +
-          " from this team? This also cancels its future registrations."
-        : "Change the role of " + m.name + "?") +
-        " Enter a reason for the organizer log (2–48 characters).",
-    );
-    if (reason) void run(name, { reason, user: m.id, team: m.team });
-  }
+  const teams = new Map(data.teams.map((t) => [t.id, t.name]));
+  const sorted = [...data.members].sort(
+    (a, b) =>
+      roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role) ||
+      a.name.localeCompare(b.name, "en"),
+  );
+  const leader = me.role === "leader";
+  const promoting = target?.role === "member";
   return (
-    <>
-      <div className={box}>
-        <h3 className="font-display text-lg font-semibold">Coach overview</h3>
-        <p className="my-2 text-muted">
-          {
-            data.teams.filter(
-              (t) => data.members.filter((m) => m.team === t.id).length === 3,
-            ).length
-          }{" "}
-          of {data.teams.length} teams ready ·{" "}
-          {data.members.filter((m) => !m.team).length} unassigned. Officers can
-          organize rounds and moderate rosters.
-        </p>
-        {data.members.map((m) => (
-          <div
-            key={m.id}
-            className="flex flex-wrap items-center gap-2 border-t border-line py-2"
+    <section aria-label="Guild roles">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-semibold">Guild roles</h2>
+        {!!data.history.length && (
+          <button
+            className="py-2 text-sm font-medium text-accent-dk hover:underline"
+            aria-expanded={showHistory}
+            onClick={() => setShowHistory(!showHistory)}
           >
-            <div className="mr-auto">
-              {m.name} · {m.role}
-              <div className="text-xs text-muted">
-                {data.teams.find((t) => t.id === m.team)?.name ?? "No team"} ·{" "}
+            {showHistory ? "Hide changes" : "Recent changes"}
+          </button>
+        )}
+      </div>
+      {showHistory && (
+        <ul className="mb-5 max-h-64 divide-y divide-line overflow-auto rounded-xl border border-line bg-card px-4">
+          {data.history.map((h) => (
+            <li key={h.id} className="py-3">
+              <p>
+                {members.get(h.subject) ?? "Former member"} ·{" "}
+                {changes[h.action] ?? h.action}
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                {members.get(h.actor) ?? "Former member"} ·{" "}
+                <LocalTime
+                  mode="dateTime"
+                  iso={new Date(h.created).toISOString()}
+                />{" "}
+                · {h.reason}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ul className="divide-y divide-line border-y border-line">
+        {sorted.map((m) => {
+          const team = teams.get(m.team ?? -1) ?? "No team";
+          const canChange =
+            leader &&
+            m.id !== me.id &&
+            (m.role === "member" || m.role === "officer");
+          return (
+            <li
+              key={m.id}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_9rem] sm:px-2"
+            >
+              <div className="min-w-0">
+                <p className="font-medium [overflow-wrap:anywhere]">
+                  {m.name}
+                  {m.id === me.id && (
+                    <span className="ml-2 text-xs text-accent-dk">You</span>
+                  )}
+                </p>
+                <p className="mt-0.5 text-xs text-muted">
+                  <span
+                    className={
+                      m.role === "officer"
+                        ? "capitalize text-accent-dk"
+                        : "capitalize"
+                    }
+                  >
+                    {m.role}
+                  </span>
+                  <span className="sm:hidden"> · {team}</span>
+                </p>
+              </div>
+              <span className="hidden truncate text-muted sm:block">
+                {team}
+              </span>
+              <span className="hidden text-xs text-muted sm:block">
                 {m.linked
                   ? "CF sync " + (m.sync ?? "not started")
-                  : "CF unlinked"}{" "}
+                  : "CF unlinked"}
                 {m.last_run && (
-                  <LocalTime iso={new Date(m.last_run).toISOString()} />
+                  <span className="block">
+                    <LocalTime
+                      mode="dateTime"
+                      iso={new Date(m.last_run).toISOString()}
+                    />
+                  </span>
                 )}
-              </div>
-            </div>
-            {m.id !== me.id && m.team && (
-              <button className={quiet} onClick={() => moderate(m, "remove")}>
-                Remove seat
-              </button>
-            )}
-            {me.role === "leader" && m.id !== me.id && (
+              </span>
+              {canChange && (
+                <button
+                  type="button"
+                  className={quiet + " justify-self-end"}
+                  onClick={() => setTarget(m)}
+                >
+                  {m.role === "officer" ? "Remove officer" : "Make officer"}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {leader && (
+        <dialog
+          ref={dialog}
+          aria-labelledby="role-title"
+          aria-describedby="role-description"
+          onClose={() => setTarget(undefined)}
+          className="m-auto w-md max-w-[94vw] rounded-2xl border border-line bg-card p-5 text-ink backdrop:bg-black/50"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!target) return;
+              const reason = String(
+                new FormData(e.currentTarget).get("reason"),
+              ).trim();
+              if (reason.length < 2) return;
+              dialog.current?.close();
+              void run(promoting ? "promote" : "demote", {
+                user: target.id,
+                reason,
+              });
+            }}
+          >
+            <h2
+              id="role-title"
+              className="font-display text-lg font-semibold [overflow-wrap:anywhere]"
+            >
+              {promoting
+                ? "Make " + target?.name + " an officer?"
+                : "Remove officer access for " + target?.name + "?"}
+            </h2>
+            <p
+              id="role-description"
+              className="mt-2 leading-relaxed text-muted"
+            >
+              {promoting
+                ? "Officers can invite members, schedule and cancel rounds, and manage team rosters. Only the guild leader can change roles."
+                : "They’ll return to the member role and keep their guild membership, team and round registrations."}
+            </p>
+            <label className="mt-4 block">
+              Reason for the change
+              <input
+                key={target?.id}
+                name="reason"
+                className={field + " mt-1.5"}
+                required
+                minLength={2}
+                maxLength={48}
+                onInput={(e) => {
+                  const input = e.currentTarget;
+                  input.setCustomValidity(
+                    input.value.trim().length < 2
+                      ? "Enter a reason of at least two characters."
+                      : "",
+                  );
+                }}
+              />
+            </label>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
               <button
+                type="button"
                 className={quiet}
-                onClick={() =>
-                  moderate(m, m.role === "member" ? "promote" : "demote")
-                }
+                onClick={() => dialog.current?.close()}
               >
-                {m.role === "member" ? "Make officer" : "Make member"}
+                Cancel
               </button>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className={box}>
-        <h3 className="mb-2 font-semibold">Recent changes</h3>
-        {data.history.map((h) => (
-          <p key={h.id} className="py-2">
-            <LocalTime iso={new Date(h.created).toISOString()} /> ·{" "}
-            {members.get(h.actor) ?? "Former member"} · {h.action} ·{" "}
-            {members.get(h.subject) ?? "Former member"} · {h.reason}
-          </p>
-        ))}
-        {!data.history.length && "No moderation changes."}
-      </div>
-    </>
+              <button className={action} type="submit">
+                {promoting ? "Make officer" : "Remove officer"}
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
+    </section>
   );
 }

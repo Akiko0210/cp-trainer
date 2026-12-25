@@ -113,8 +113,9 @@ DEPLOY.md has the diagnosis and the verified Railway runbook.
 Create a **Club** or an **ICPC Bootcamp**, then share its eight-character invite
 code or invite link. Membership and role belong to the pair of guild and user.
 A member can join multiple guilds, and reusing an invite opens the existing
-membership. Clubs open on standings. Bootcamps open on team practice and keep
-individual standings under **Members**. Both have access to the arena.
+membership. Clubs open on standings. Bootcamps open on team practice.
+The club activity links are hidden in Bootcamp. To leave an active Bootcamp,
+open **All guilds** and select **Leave** under its name.
 
 Use **All guilds** to switch guilds, join one or create one. Leaders and
 officers can reveal the code and copy the link with **Invite** at the top right.
@@ -157,8 +158,13 @@ The header, dashboard and live stream follow the current selection:
    at a given minute. A marathon shows topic totals and weekly placement.
    Each problem counts once for the team, credited to its first solver.
    Post-round practice never changes the graph or the league.
-5. **Manage** shows roster and sync status, role changes, seat removal and
-   the latest moderation reasons. Only leaders can appoint officers.
+5. **League** ranks teams by points from finished team rounds. Filter by
+   format and select a team to see each round’s placement and points. Select
+   a round to open its standings. Equal point totals share a rank.
+6. **Manage** lets leaders and officers review the roster and change history.
+   Only the leader sees **Make officer** and **Remove officer**. Both actions
+   record a reason and leave team membership and registrations unchanged.
+   Officers can invite guild members and organize rounds.
 
 | Format | Problems and duration | Ordering |
 | --- | --- | --- |

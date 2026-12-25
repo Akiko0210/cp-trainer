@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { CampData, Problem, Round, Score, Run } from "@/lib/bootcamp";
 import { topic, field } from "./Controls";
+import { topicStandings } from "./topic-standings";
 import { elapsed } from "./SolveGraph";
 
 type Props = { data: CampData; round: Round; scores: Score[] };
@@ -41,6 +42,166 @@ const verdictNames: Record<string, string> = {
 };
 function verdict(code: string) {
   return verdictNames[code] ?? code.replaceAll("_", " ");
+}
+
+function TopicCard({
+  t,
+  scores,
+  data,
+  active,
+  select,
+}: Pick<Props, "data" | "scores"> & {
+  t: string;
+  active: boolean;
+  select: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const { rows, total } = useMemo(
+    () => topicStandings(t, data.problems, data.runs, scores),
+    [t, data.problems, data.runs, scores],
+  );
+  const mine = rows.find((r) => r.mine);
+  const tied = mine && rows.some((r) => !r.mine && r.place === mine.place);
+  const title = topic(t) + " standings";
+  return (
+    <div
+      className={
+        "flex min-w-0 flex-col rounded-xl border " +
+        (active ? "border-accent bg-accent-soft" : "border-line hover:bg-card")
+      }
+    >
+      <button
+        aria-pressed={active}
+        onClick={select}
+        className="flex grow flex-col justify-between gap-3 rounded-t-xl px-2.5 pt-2.5 text-left sm:px-4 sm:pt-4"
+      >
+        <span className="flex w-full grow flex-col justify-between gap-1 text-xs font-medium sm:flex-row sm:flex-wrap sm:items-baseline sm:text-base">
+          <span className="[overflow-wrap:anywhere]">
+            {t === "dp" ? (
+              <>
+                <span className="max-[354px]:sr-only">{topic(t)}</span>
+                <span aria-hidden className="min-[355px]:hidden">
+                  DP
+                </span>
+              </>
+            ) : (
+              topic(t)
+            )}
+          </span>
+          <span className="num text-xs text-muted sm:text-sm">
+            {mine ? mine.solves + " / " + total : total + " problems"}
+          </span>
+        </span>
+        {mine && (
+          <span className="h-1 w-full rounded-full bg-line">
+            <span
+              className="block h-full rounded-full bg-accent"
+              style={{
+                width: (100 * mine.solves) / Math.max(total, 1) + "%",
+              }}
+            />
+          </span>
+        )}
+      </button>
+      <button
+        aria-haspopup="dialog"
+        aria-label={
+          "View " +
+          title +
+          (mine
+            ? ", " +
+              (tied ? "tied " : "") +
+              "#" +
+              mine.place +
+              " of " +
+              rows.length
+            : "")
+        }
+        onClick={() => dialog.current?.showModal()}
+        className="flex min-h-10 items-center justify-between gap-1 rounded-b-xl px-2.5 py-2 text-xs font-medium text-muted hover:text-accent-dk sm:px-4 sm:py-3"
+      >
+        {mine && (
+          <span className="tabular-nums">
+            <span className="font-semibold text-ink">
+              {tied ? "Tied " : ""}#{mine.place}
+            </span>{" "}
+            of {rows.length}
+          </span>
+        )}
+        <span className="flex items-center gap-1 text-accent-dk">
+          <span className={mine ? "hidden sm:inline" : ""}>Standings</span>
+          <svg
+            aria-hidden
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+          >
+            <path
+              d="m6 3.5 4.5 4.5L6 12.5"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+      </button>
+      <dialog
+        ref={dialog}
+        aria-label={title}
+        className="m-auto w-md max-w-[94vw] max-h-[80dvh] rounded-2xl border border-line bg-card p-4 text-ink backdrop:bg-black/50 sm:p-6"
+      >
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="font-display text-lg font-semibold">{title}</h2>
+          <button
+            className="py-2 text-sm font-medium text-muted hover:text-ink"
+            onClick={() => dialog.current?.close()}
+          >
+            Close
+          </button>
+        </div>
+        {rows.length ? (
+          <table className="w-full text-left text-sm tabular-nums">
+            <thead className="text-xs text-muted">
+              <tr>
+                <th className="px-2 pb-2 font-medium">Rank</th>
+                <th className="w-full px-2 pb-2 font-medium">Team</th>
+                <th className="px-2 pb-2 text-right font-medium">Solved</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr
+                  key={r.id}
+                  className={
+                    "border-t border-line " +
+                    (r.mine ? "bg-accent-soft font-medium" : "")
+                  }
+                >
+                  <td className="px-2 py-3">#{r.place}</td>
+                  <th
+                    scope="row"
+                    className="px-2 py-3 font-medium [overflow-wrap:anywhere]"
+                  >
+                    {r.name}
+                    {r.mine && (
+                      <span className="text-xs text-accent-dk"> · You</span>
+                    )}
+                  </th>
+                  <td className="whitespace-nowrap px-2 py-3 text-right">
+                    {r.solves} <span className="text-muted">/ {total}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="text-muted">No registered teams.</p>
+        )}
+      </dialog>
+    </div>
+  );
 }
 
 export function Board({ data, round, scores }: Props) {
@@ -84,56 +245,22 @@ export function Board({ data, round, scores }: Props) {
     <section aria-label="Round problems">
       {marathon && (
         <div className="mb-5 grid grid-cols-3 gap-2 sm:gap-3">
-          {round.topics.map((t) => {
-            const set = rows.filter(({ p }) => p.topic === t);
-            const count = set.filter(
-              (r) => r.accepted && !r.accepted.upsolve,
-            ).length;
-            return (
-              <button
-                key={t}
-                aria-pressed={lane === t}
-                onClick={() => {
-                  const url = new URL(window.location.href);
-                  url.searchParams.set("topic", t);
-                  window.history.replaceState(null, "", url);
-                  setQuery("");
-                  setOpened(undefined);
-                }}
-                className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-line p-2.5 text-left hover:bg-card aria-pressed:border-accent aria-pressed:bg-accent-soft sm:p-4"
-              >
-                <span className="flex w-full grow flex-col justify-between gap-1 text-xs font-medium sm:flex-row sm:flex-wrap sm:items-baseline sm:text-base">
-                  <span className="[overflow-wrap:anywhere]">
-                    {t === "dp" ? (
-                      <>
-                        <span className="max-[354px]:sr-only">{topic(t)}</span>
-                        <span aria-hidden className="min-[355px]:hidden">
-                          DP
-                        </span>
-                      </>
-                    ) : (
-                      topic(t)
-                    )}
-                  </span>
-                  <span className="num text-xs text-muted sm:text-sm">
-                    {mine
-                      ? count + " / " + set.length
-                      : set.length + " problems"}
-                  </span>
-                </span>
-                {mine && (
-                  <span className="h-1 w-full rounded-full bg-line">
-                    <span
-                      className="block h-full rounded-full bg-accent"
-                      style={{
-                        width: (100 * count) / Math.max(set.length, 1) + "%",
-                      }}
-                    />
-                  </span>
-                )}
-              </button>
-            );
-          })}
+          {round.topics.map((t) => (
+            <TopicCard
+              key={t}
+              t={t}
+              scores={scores}
+              data={data}
+              active={lane === t}
+              select={() => {
+                const url = new URL(window.location.href);
+                url.searchParams.set("topic", t);
+                window.history.replaceState(null, "", url);
+                setQuery("");
+                setOpened(undefined);
+              }}
+            />
+          ))}
         </div>
       )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

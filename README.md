@@ -140,7 +140,10 @@ The header, dashboard and live stream follow the current selection:
    and submit on Codeforces with that handle. For Kattis, open a problem from
    the round and submit in that editor. Only round-bound jobs score.
 3. Open a round from **Rounds** to view its problems, standings, insights
-   and assignments. Marathon problems are grouped by topic. **Unsolved**
+   and assignments. Each marathon topic shows your rank by distinct problems
+   solved during the round. Select the rank to see every team's standings
+   for that topic. Tied teams share a place. Topic ranks award no extra
+   league points. **Unsolved**
    excludes later practice solves. **Retry** narrows that list to attempted
    problems. Open a result to see the attempts for that problem.
 4. **Insights** starts with the registered team or individual. For spectators,

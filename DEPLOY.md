@@ -635,7 +635,8 @@ GitHub OAuth application. Its callback must match the preview origin plus
    active. Reload `?view=insights` directly. Verify the ICPC curve ends at the
    team's distinct in-round solve count and that a comparison leaves the
    original line visible. For a marathon, check the three topic totals against
-   the standings. The overview at `/api/guild/bootcamp?guild=<guild-id>`
+   the standings. Open a topic rank and check that repeated accepts and
+   post-round solves leave its standings unchanged. The overview at `/api/guild/bootcamp?guild=<guild-id>`
    omits the problem, run and player details. Request those with `&round=<id>`.
    This UI change only needs a web rebuild.
 

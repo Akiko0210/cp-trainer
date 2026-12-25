@@ -7,7 +7,7 @@ import {
   getTopicDetail,
   getUnsolvedInTopic,
 } from "@/lib/queries";
-import { CATEGORY_NAMES, daysAgo, heatLabel, masteryStep, TIERS } from "@/lib/taxonomy";
+import { CATEGORY_NAMES, daysAgo, heatLabel, masteryStep } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
 
@@ -55,9 +55,6 @@ export default async function TopicPage({
 
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
-            {TIERS[topic.division]?.label ?? topic.division}
-          </div>
           <h1 className="font-display text-[26px] font-semibold tracking-tight">
             {topic.name}
           </h1>
@@ -113,7 +110,7 @@ export default async function TopicPage({
 
       {children.length > 0 && (
         <Card className="mb-4">
-          <Label>Modules in this chapter</Label>
+          <Label>Topics in this area</Label>
           <div className="flex flex-wrap gap-1.5">
             {children.map((c) => {
               const s = masteryStep(c.score);
@@ -230,19 +227,6 @@ export default async function TopicPage({
                   >
                     {p.title}
                   </a>
-                  {p.curated && (
-                    <span
-                      className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent-dk"
-                      title="Hand-picked by usaco.guide for this topic"
-                    >
-                      curated
-                    </span>
-                  )}
-                  {p.difficulty_label && (
-                    <span className="hidden text-xs text-muted sm:block">
-                      {p.difficulty_label}
-                    </span>
-                  )}
                 </li>
               ))}
             </ul>

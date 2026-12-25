@@ -49,17 +49,17 @@ export function verdictMeta(verdict: string | null) {
   );
 }
 
-// ---------- categories (major ICPC areas; see worker/categories.py) ----------
+// ---------- categories (major ICPC areas; see worker/topics.py) ----------
 
 export const CATEGORIES = [
   { slug: "fundamentals", name: "Fundamentals", blurb: "search, sorting, greedy, ad hoc" },
-  { slug: "data-structures", name: "Data Structures", blurb: "sets to segment trees" },
+  { slug: "data-structures", name: "Data Structures", blurb: "stacks, sets, range queries" },
   { slug: "graphs", name: "Graphs", blurb: "traversal, paths, trees" },
-  { slug: "dp", name: "Dynamic Programming", blurb: "from knapsack to slope trick" },
-  { slug: "math", name: "Math", blurb: "number theory, combinatorics, FFT" },
+  { slug: "dp", name: "Dynamic Programming", blurb: "every kind of dynamic programming" },
+  { slug: "math", name: "Math", blurb: "number theory, combinatorics, games" },
   { slug: "strings", name: "Strings", blurb: "hashing to suffix structures" },
-  { slug: "geometry", name: "Geometry", blurb: "primitives, hulls, sweeps" },
-  { slug: "flow", name: "Flows & Matchings", blurb: "max-flow, min-cost, matroids" },
+  { slug: "geometry", name: "Geometry", blurb: "points, lines, polygons" },
+  { slug: "flow", name: "Flows & Matchings", blurb: "max-flow, min-cut, matchings" },
 ] as const;
 
 export const CATEGORY_NAMES: Record<string, string> = Object.fromEntries(
@@ -70,15 +70,6 @@ export const CATEGORY_NAMES: Record<string, string> = Object.fromEntries(
 export function categoryColor(slug: string): string {
   return `var(--cat-${slug.replace(/^cat-/, "")})`;
 }
-
-// usaco.guide division -> tier inside a category (Suffix Array = Expert Strings).
-export const TIERS: Record<string, { label: string; order: number }> = {
-  Bronze: { label: "Basics", order: 0 },
-  Silver: { label: "Core", order: 1 },
-  Gold: { label: "Intermediate", order: 2 },
-  Platinum: { label: "Advanced", order: 3 },
-  Advanced: { label: "Expert", order: 4 },
-};
 
 /*
   The ICPC ladder. Order is the real advancement path, not alphabetical:

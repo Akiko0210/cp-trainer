@@ -1,7 +1,7 @@
 [project]
 name = "cp-trainer-worker"
 version = "0.1.0"
-description = "CP Trainer sync + analytics worker (Codeforces mirror, mastery computation, usaco.guide seed)"
+description = "CP Trainer sync + analytics worker (Codeforces mirror, mastery computation)"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

@@ -14,11 +14,6 @@ COPY worker/pyproject.toml worker/uv.lock* ./
 RUN uv sync --frozen --no-dev || uv sync --no-dev
 
 COPY worker/*.py ./
-# worker/data (the usaco.guide clone) is deliberately absent: it is only read
-# by the topic seed, which is a one-off run from a laptop against the same
-# database. Shipping it would add megabytes to every deploy for a script that
-# runs once a year.
-
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \

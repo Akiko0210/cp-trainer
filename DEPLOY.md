@@ -132,14 +132,13 @@ Check: `curl https://cp.yourdomain.com/api/health` → `{"ok":true,…}`.
 
 ### 6. Seed the content (from your laptop, not the VM)
 
-The topic tree comes from a large usaco.guide clone that deliberately isn't in
-the image. Run the seeds locally against the production database — open the
-port temporarily or use an SSH tunnel:
+The topic tree writes itself on the worker's first sync. The full Codeforces
+problemset and the ICPC sets are one-off seeds: run them locally against the
+production database — open the port temporarily or use an SSH tunnel:
 
 ```sh
 ssh -L 5433:localhost:5432 you@your-vm     # in one terminal
 # in another:
-DATABASE_URL='postgresql://cp:PASSWORD@localhost:5433/cp_trainer' pnpm --dir worker exec python seed_usaco.py
 DATABASE_URL='postgresql://cp:PASSWORD@localhost:5433/cp_trainer' pnpm --dir worker exec python seed_cf.py
 DATABASE_URL='postgresql://cp:PASSWORD@localhost:5433/cp_trainer' pnpm --dir worker exec python seed_icpc.py
 ```
@@ -234,8 +233,8 @@ else uses the pooled one.
 
 ### 2. Schema and seed, from your laptop
 
-Nothing on Vercel runs these — the seeds need a large usaco.guide clone that is
-deliberately not deployed, and the schema is applied deliberately rather than on
+Nothing on Vercel runs these — the seeds are one-off worker scripts, and the
+schema is applied deliberately rather than on
 every boot.
 
 Use the **direct** string here — the host must NOT contain `-pooler`:
@@ -263,15 +262,11 @@ every row. Measured against Neon us-east-2 from a laptop:
 | | local Docker | Neon |
 | --- | --- | --- |
 | `pnpm db:deploy` | instant | instant |
-| `pnpm seed` — usaco.guide half (topics, curated lists) | ~3 min | **minutes**; still a round trip per row |
-| `pnpm seed` — CF problemset half (~14,000 problems) | seconds | seconds — 4 statements, batched |
+| `pnpm seed` — topics and the CF problemset (~14,000 problems) | seconds | seconds — 4 statements, batched |
 | `pnpm seed:icpc` (Kattis, 2s per page) | ~6 min | ~8 min |
 
-The CF half used to be the bulk of this: ~49,000 round trips, about 67 minutes.
+The problemset used to be the bulk of this: ~49,000 round trips, about 67 minutes.
 `seed_cf.py` now sends the whole problemset in a handful of statements.
-`seed_usaco.py` has not had the same treatment — its inserts are nested (chapter
-id feeds module id feeds problem), so it is a real restructuring rather than a
-batch call, and it is still the slow part of `pnpm seed`.
 
 They are idempotent, so an interrupted run can simply be run again.
 

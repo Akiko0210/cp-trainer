@@ -89,7 +89,7 @@ fix.
 | | |
 |---|---|
 | **Scale** | ~17,400 lines across 137 tracked files · 15 tables · 24 API routes · 36 commits |
-| **External systems** | Codeforces API, open.kattis.com, usaco.guide, GitHub OAuth, GitHub Actions |
+| **External systems** | Codeforces API, open.kattis.com, GitHub OAuth, GitHub Actions |
 
 ---
 
@@ -170,6 +170,7 @@ fix.
   are nested (chapter id feeds module id feeds problem id), so batching it is a
   restructuring rather than a call swap. It became the slow half, and the docs
   say so rather than implying both halves got faster.
+  (Since removed: topics now come from Codeforces tags, so there is no such half.)
 
 ### 1.3 Postgres will not take an unbounded batch
 

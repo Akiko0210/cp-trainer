@@ -28,7 +28,6 @@ import contests
 import db
 import seed_cf
 import seed_icpc
-import seed_usaco
 import sync
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -243,11 +242,10 @@ async def validate_handle(handle: str):
 
 @app.post("/seed", dependencies=[Depends(require_token)])
 async def seed_endpoint(background: BackgroundTasks):
-    """Re-runnable: usaco.guide topics/catalog, then CF problemset ratings."""
+    """Re-runnable: the topic tree, then the full CF problemset."""
 
     async def run():
         with db.connect() as conn:
-            seed_usaco.seed(conn)
             await seed_cf.seed_problemset(conn)
 
     background.add_task(run)

@@ -4,7 +4,7 @@ import GuildCategoryBoard from "@/components/GuildCategoryBoard";
 import { Card, Empty, Label, TrendMark } from "@/components/ui";
 import { getMyGuild, getStandings } from "@/lib/guild-queries";
 import {
-  getCategoryModules,
+  getCategoryTopics,
   getCurrentUser,
   getTopicDetail,
   getUnsolvedInTopic,
@@ -14,15 +14,14 @@ import {
   categoryColor,
   daysAgo,
   heatLabel,
-  TIERS,
 } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
 
 /*
   One category, in its own theme color: the comprehensive score with its
-  anatomy (level × evidence × freshness — no black box), the module ladder
-  by tier, and everything needed to practice exactly this area.
+  anatomy (level × evidence × freshness — no black box), its topics,
+  and everything needed to practice exactly this area.
 */
 export default async function CategoryPage({
   params,
@@ -40,8 +39,8 @@ export default async function CategoryPage({
   if (!topic) notFound();
 
   const target = Math.round(topic.rating_estimate ?? user.cf_rating ?? 1200) + 150;
-  const [modules, unsolved, guild] = await Promise.all([
-    getCategoryModules(user.id, catSlug),
+  const [topics, unsolved, guild] = await Promise.all([
+    getCategoryTopics(user.id, catSlug),
     getUnsolvedInTopic(user.id, topic.id, target),
     getMyGuild(user.id),
   ]);
@@ -57,15 +56,6 @@ export default async function CategoryPage({
   const contributors = all.slice(0, 10);
   const shownPush = contributors.reduce((s, c) => s + c.push, 0);
   const tailPush = (topic.factors?.push_total ?? 0) - shownPush;
-
-  const tiers = Object.entries(TIERS)
-    .sort((a, b) => a[1].order - b[1].order)
-    .map(([division, t]) => ({
-      ...t,
-      division,
-      modules: modules.filter((m) => m.division === division),
-    }))
-    .filter((t) => t.modules.length > 0);
 
   return (
     <div className="pt-6" style={{ "--cat": color } as React.CSSProperties}>
@@ -182,54 +172,39 @@ export default async function CategoryPage({
         )}
       </div>
 
-      {/* tier ladder */}
       <Card className="mb-4">
-        <Label>The ladder · Basics → Expert</Label>
-        <div className="flex flex-col gap-4">
-          {tiers.map((t) => (
-            <div key={t.label}>
-              <div className="mb-2 flex items-baseline gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
-                  {t.label}
-                </span>
-                <span className="num text-xs text-muted/70">
-                  {t.modules.filter((m) => m.score != null).length}/{t.modules.length}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {t.modules.map((m) => {
-                  const s = m.score != null ? Math.round(m.score) : null;
-                  const pct = s == null ? 7 : s < 20 ? 16 : s < 40 ? 32 : s < 60 ? 52 : s < 80 ? 74 : 100;
-                  const needsReview = !!m.stale && (m.solved_count ?? 0) > 0;
-                  return (
-                    <Link
-                      key={m.slug}
-                      href={`/topics/${m.slug}`}
-                      title={`${m.name} — ${heatLabel(m.score)}${m.last_practiced_at ? `, last solve ${daysAgo(m.last_practiced_at)}` : ""}`}
-                      className={`flex items-center gap-1.5 rounded-(--radius-chip) px-2.5 py-1.5 text-[13px] leading-none transition-transform hover:scale-[1.04] ${
-                        needsReview
-                          ? "outline-1 outline-dashed outline-offset-2 outline-current/60"
-                          : ""
-                      }`}
-                      style={{
-                        backgroundColor: `color-mix(in oklab, var(--cat) ${pct}%, var(--card-2))`,
-                        color: pct > 40 ? "#fff" : "var(--ink)",
-                      }}
-                    >
-                      <span className="max-w-[22ch] truncate">{m.name}</span>
-                      {s != null && (
-                        <span className="num text-[11px] font-semibold opacity-85">{s}</span>
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+        <Label>Topics</Label>
+        <div className="flex flex-wrap gap-1.5">
+          {topics.map((m) => {
+            const s = m.score != null ? Math.round(m.score) : null;
+            const pct = s == null ? 7 : s < 20 ? 16 : s < 40 ? 32 : s < 60 ? 52 : s < 80 ? 74 : 100;
+            const needsReview = !!m.stale && (m.solved_count ?? 0) > 0;
+            return (
+              <Link
+                key={m.slug}
+                href={`/topics/${m.slug}`}
+                title={`${m.name} — ${heatLabel(m.score)}${m.last_practiced_at ? `, last solve ${daysAgo(m.last_practiced_at)}` : ""}`}
+                className={`flex items-center gap-1.5 rounded-(--radius-chip) px-2.5 py-1.5 text-[13px] leading-none transition-transform hover:scale-[1.04] ${
+                  needsReview
+                    ? "outline-1 outline-dashed outline-offset-2 outline-current/60"
+                    : ""
+                }`}
+                style={{
+                  backgroundColor: `color-mix(in oklab, var(--cat) ${pct}%, var(--card-2))`,
+                  color: pct > 40 ? "#fff" : "var(--ink)",
+                }}
+              >
+                <span className="max-w-[22ch] truncate">{m.name}</span>
+                {s != null && (
+                  <span className="num text-[11px] font-semibold opacity-85">{s}</span>
+                )}
+              </Link>
+            );
+          })}
         </div>
         <p className="mt-4 border-t border-line pt-3 text-xs text-muted">
-          Chip depth = module heat in this category&apos;s color · dashed = 45+
-          days idle, due for review.
+          One topic per Codeforces tag · chip depth = topic heat in this
+          category&apos;s color · dashed = 45+ days idle, due for review.
         </p>
       </Card>
 
@@ -378,15 +353,6 @@ export default async function CategoryPage({
                   >
                     {p.title}
                   </a>
-                  {p.curated && (
-                    <span
-                      className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white"
-                      style={{ backgroundColor: color }}
-                      title="Hand-picked by usaco.guide"
-                    >
-                      curated
-                    </span>
-                  )}
                 </li>
               ))}
             </ul>

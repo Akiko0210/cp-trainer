@@ -21,7 +21,7 @@ export async function getTagCounts(userId: number): Promise<TagCount[]> {
 }
 
 // Topic grouping for analytics = the canonical categories (8 major ICPC
-// areas), far more readable than usaco.guide's chapter names.
+// areas), far more readable than individual tags.
 
 // The headline the feature exists for:
 // "41% of your WAs this month are edge-case misses, concentrated in graph problems."

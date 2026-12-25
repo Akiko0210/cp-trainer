@@ -395,8 +395,13 @@ def test_battle_start_and_matchmaking(conn, fx) -> None:
     check("everyone queued at the start", {p["state"] for p in ps.values()}, {"queued"})
     check("queued in join order", all(ps[u]["queued_at"] == ps[u]["joined_at"] for u in ps), True)
 
-    arena._matchmake(conn)
-    ms = matches_of(conn, bid, "active")
+    # Pairs that draw the same problem are not both started: one stays queued for
+    # the next pass, as the live loop would give it.
+    for _ in range(50):
+        arena._matchmake(conn)
+        ms = matches_of(conn, bid, "active")
+        if len(ms) == 2:
+            break
     # DISTINCT ON (battle_id, problem_id) can insert the second pairing first.
     # Identify match 1 by the front of the queue, independent of random problem IDs.
     ms.sort(key=lambda match: ps[match["a_id"]]["queued_at"])

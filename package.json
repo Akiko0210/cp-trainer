@@ -11,6 +11,7 @@
     "lint": "eslint",
     "test:bootcamp": "node --import ./tests/support/register.mjs --test tests/bootcamp/*.test.mjs",
     "test:icpc": "node --import ./tests/support/register.mjs --test tests/icpc/*.test.mjs",
+    "test:techniques": "node --import ./tests/support/register.mjs --test tests/techniques/*.test.mjs",
     "test:deploy": "node --test tests/deploy/*.test.mjs",
     "worker": "cd worker && uv run uvicorn app:app --port 8787",
     "db": "docker start cp-trainer-pg 2>/dev/null || docker run -d --name cp-trainer-pg -e POSTGRES_USER=cp -e POSTGRES_PASSWORD=cp -e POSTGRES_DB=cp_trainer -p 5488:5432 -v cp-trainer-pgdata:/var/lib/postgresql/data postgres:16-alpine",

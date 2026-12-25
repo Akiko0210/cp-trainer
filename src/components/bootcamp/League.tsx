@@ -24,7 +24,7 @@ type Entry = {
   solves: number;
 };
 
-function standings(data: CampData, mode: Mode) {
+export function standings(data: CampData, mode: Mode) {
   const rounds = new Map(
     data.rounds
       .filter(

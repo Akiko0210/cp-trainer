@@ -1,0 +1,139 @@
+/* The browser-side maths: league table, topic cards, solve curves. No database. */
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { indexResults, problemLink } from "../../src/components/bootcamp/Board.tsx";
+import { clock, phase } from "../../src/components/bootcamp/Bootcamp.tsx";
+import { standings } from "../../src/components/bootcamp/League.tsx";
+import { elapsed, firstSolves } from "../../src/components/bootcamp/SolveGraph.tsx";
+import { topicStandings } from "../../src/components/bootcamp/topic-standings.ts";
+
+const NOW = Date.parse("2026-01-10T12:00:00Z");
+const at = (h) => new Date(NOW + h * 3600_000).toISOString();
+const run = (entry, problem, minutes, extra = {}) => ({
+  entry, problem, minutes, player: 1, member: "M", verdict: "OK", sent: at(0), upsolve: false, ...extra,
+});
+
+describe("league table", () => {
+  const round = (id, mode, ends) => ({ id, mode, title: "R" + id, starts: at(ends - 5), ends: at(ends) });
+  const score = (round_id, team_id, place, points, solves = 1, name = "T" + team_id) => ({
+    id: round_id * 10 + (team_id ?? 0), round_id, team_id, place, points, solves, name,
+  });
+  const data = (extra) => ({ now: NOW, teams: [{ id: 1, name: "Ants" }, { id: 2, name: "Bees" }], members: [], rounds: [], scores: [], ...extra });
+
+  test("adds points from finished team rounds only", () => {
+    const rows = standings(data({
+      rounds: [round(1, "icpc", -1), round(2, "sprint", 0), round(3, "icpc", 1), round(4, "solo", -1)],
+      scores: [score(1, 1, 1, 10, 4), score(2, 1, 2, 7, 3), score(3, 1, 1, 10), score(4, 1, 1, 10), score(1, 2, 2, 7)],
+    }), "all");
+    assert.deepEqual(rows.map((r) => [r.name, r.total, r.wins, r.solves, r.results.length]), [["Ants", 17, 1, 7, 2], ["Bees", 7, 0, 1, 1]]);
+  });
+
+  test("filters by format", () => {
+    const input = data({
+      rounds: [round(1, "icpc", -1), round(2, "sprint", -2)],
+      scores: [score(1, 1, 1, 10), score(2, 2, 1, 10), score(2, 1, 2, 7)],
+    });
+    assert.deepEqual(standings(input, "sprint").map((r) => [r.name, r.total]), [["Bees", 10], ["Ants", 7]]);
+  });
+
+  test("shares places on equal totals (1, 1, 3) and orders ties by name", () => {
+    const rows = standings(data({
+      teams: [{ id: 3, name: "Cats" }, { id: 2, name: "Bees" }, { id: 1, name: "Ants" }],
+      rounds: [round(1, "icpc", -1)],
+      scores: [score(1, 2, 1, 10), score(1, 1, 1, 10), score(1, 3, 3, 5)],
+    }), "all");
+    assert.deepEqual(rows.map((r) => [r.name, r.place, r.tied]), [["Ants", 1, true], ["Bees", 1, true], ["Cats", 3, false]]);
+  });
+
+  test("a first place without points is not a win", () => {
+    const [row] = standings(data({ rounds: [round(1, "icpc", -1)], scores: [score(1, 1, 1, 0, 0)] }), "all");
+    assert.equal(row.wins, 0);
+  });
+
+  test("keeps disbanded teams that competed, and lists new teams at zero", () => {
+    const rows = standings(data({ rounds: [round(1, "icpc", -1)], scores: [score(1, 99, 1, 10, 2, "Ghosts")] }), "all");
+    assert.deepEqual(rows.map((r) => [r.name, r.total]), [["Ghosts", 10], ["Ants", 0], ["Bees", 0]]);
+  });
+
+  test("lists the newest result first, and the current roster", () => {
+    const [row] = standings(data({
+      members: [{ team: 1, name: "Luna" }, { team: null, name: "Free" }, { team: 77, name: "Gone" }],
+      rounds: [round(1, "icpc", -50), round(2, "icpc", -1)],
+      scores: [score(1, 1, 1, 10), score(2, 1, 1, 10)],
+    }), "all");
+    assert.deepEqual(row.results.map((r) => r.round.id), [2, 1]);
+    assert.deepEqual(row.roster, ["Luna"]);
+  });
+
+  test("an empty bootcamp has an empty table", () => {
+    assert.deepEqual(standings(data({ teams: [] }), "all"), []);
+  });
+});
+
+describe("marathon topic standings", () => {
+  const problems = [{ id: 1, topic: "dp" }, { id: 2, topic: "dp" }, { id: 3, topic: "math" }];
+  const scores = [{ id: 10, name: "Bees", mine: true }, { id: 11, name: "Ants" }, { id: 12, name: "Cats" }];
+
+  test("count each problem once per team, inside the round and the topic", () => {
+    const { rows, total } = topicStandings("dp", problems, [
+      run(10, 1, 5), run(10, 1, 9, { player: 2 }), run(10, 3, 6),
+      run(11, 1, 1, { verdict: "WRONG_ANSWER" }), run(11, 2, 2, { upsolve: true }), run(12, 2, 3),
+    ], scores);
+    assert.equal(total, 2);
+    assert.deepEqual(rows.map((r) => [r.name, r.solves, r.place]), [["Bees", 1, 1], ["Cats", 1, 1], ["Ants", 0, 3]]);
+    assert.equal(rows[0].mine, true);
+  });
+});
+
+describe("solve curve", () => {
+  test("advances once per problem for the chosen team", () => {
+    const runs = [
+      run(1, 5, 3, { verdict: "WRONG_ANSWER" }), run(1, 5, 4), run(1, 5, 4, { player: 2 }),
+      run(2, 6, 5), run(1, 6, 9), run(1, 7, 400, { upsolve: true }),
+    ];
+    assert.deepEqual(firstSolves(runs, 1).map((r) => [r.problem, r.minutes]), [[5, 4], [6, 9]]);
+    assert.deepEqual(firstSolves(runs, 3), []);
+  });
+});
+
+describe("problem list", () => {
+  test("credits the first in-round Accepted and keeps every attempt", () => {
+    const index = indexResults([
+      run(1, 5, 1, { verdict: "WRONG_ANSWER" }), run(2, 5, 2), run(1, 5, 3), run(1, 6, 400, { upsolve: true }),
+    ]);
+    assert.equal(index.get(5).winner.entry, 2);
+    assert.equal(index.get(5).attempts.length, 3);
+    assert.equal(index.get(6).winner, undefined, "practice never wins a problem");
+  });
+
+  test("Kattis links open the editor, bound to the round only for entrants", () => {
+    const p = { url: "https://open.kattis.com/problems/hello" };
+    const encoded = "/icpc/kattis?problem=https%3A%2F%2Fopen.kattis.com%2Fproblems%2Fhello";
+    assert.equal(problemLink(p, { id: 7, judge: "cf" }, true), p.url);
+    assert.equal(problemLink(p, { id: 7, judge: "kattis" }, true), encoded + "&round=7");
+    assert.equal(problemLink(p, { id: 7, judge: "kattis" }, false), encoded);
+  });
+});
+
+describe("clocks", () => {
+  test("a round is live from its start until just before its end", () => {
+    const r = { starts: at(0), ends: at(1) };
+    assert.equal(phase(r, NOW - 1), "Upcoming");
+    assert.equal(phase(r, NOW), "Live");
+    assert.equal(phase(r, NOW + 3600_000 - 1), "Live");
+    assert.equal(phase(r, NOW + 3600_000), "Finished");
+  });
+
+  test("countdowns stop at zero and show days", () => {
+    assert.equal(clock(-5000), "00:00:00");
+    assert.equal(clock(1), "00:00:01");
+    assert.equal(clock(3661_000), "01:01:01");
+    assert.equal(clock(90061_000), "1d 01:01:01");
+  });
+
+  test("elapsed time", () => {
+    assert.equal(elapsed(0), "0:00");
+    assert.equal(elapsed(65), "1:05");
+    assert.equal(elapsed(1500), "1d 1:00");
+  });
+});

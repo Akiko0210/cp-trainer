@@ -184,7 +184,8 @@ function nameOf(value: unknown) {
   check(
     typeof value === "string" &&
       value.trim().length >= 2 &&
-      value.trim().length <= 48,
+      value.trim().length <= 48 &&
+      !value.includes("\0"), // Postgres text cannot store it.
     "Use a name of 2–48 characters.",
   );
   return value.trim();

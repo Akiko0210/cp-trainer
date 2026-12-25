@@ -24,7 +24,7 @@ export function elapsed(minutes: number) {
 
 // Runs arrive in judge order. Each team advances once per problem, including
 // when two teammates earn Accepted within the same minute.
-function firstSolves(runs: Run[], entry: number) {
+export function firstSolves(runs: Run[], entry: number) {
   const solved = new Map<number, Run>();
   for (const run of runs) {
     if (

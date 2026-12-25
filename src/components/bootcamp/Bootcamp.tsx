@@ -20,14 +20,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Board, Standings } from "./Board";
 import { Insights } from "./SolveGraph";
 
-function phase(r: Round, now: number) {
+export function phase(r: Round, now: number) {
   return +new Date(r.starts) > now
     ? "Upcoming"
     : +new Date(r.ends) > now
       ? "Live"
       : "Finished";
 }
-function clock(time: number) {
+export function clock(time: number) {
   const seconds = Math.max(0, Math.ceil(time / 1000));
   const unit = (n: number) => String(n).padStart(2, "0");
   return (

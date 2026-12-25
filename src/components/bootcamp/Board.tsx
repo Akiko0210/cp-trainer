@@ -6,7 +6,7 @@ import { topicStandings } from "./topic-standings";
 import { elapsed } from "./SolveGraph";
 
 type Props = { data: CampData; round: Round; scores: Score[] };
-function indexResults(runs: Run[]) {
+export function indexResults(runs: Run[]) {
   const result = new Map<number, { winner?: Run; attempts: Run[] }>();
   for (const run of runs) {
     let row = result.get(run.problem);

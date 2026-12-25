@@ -676,9 +676,15 @@ short-lived test sessions. Use a disposable database, separate from real data.
 pnpm lint
 pnpm exec tsc --noEmit
 pnpm build
-PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py -v
+pnpm test:bootcamp
+PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py worker/test_bootcamp.py -v
 BOOTCAMP_TEST_ORIGIN=http://127.0.0.1:3368 worker/.venv/bin/python scripts/bootcamp-smoke.py
 ```
+
+`pnpm test:bootcamp` needs Node 22.15 or later. It covers teams, permissions,
+scheduling, scoring, league points and the API against `DATABASE_URL`.
+`worker/test_bootcamp.py` covers live polling, the weekly draw and Kattis
+submission rules.
 
 The smoke test expects a running preview on the stated port. The Kattis
 test uses a fixture CLI and no real credentials. Run the arena regression

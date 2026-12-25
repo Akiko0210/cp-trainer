@@ -1,0 +1,311 @@
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import { camp, inHours, one, pool, problems, problemsOf, q, startAgo, submit, uniq } from "../support/camp.mjs";
+
+after(() => pool.end());
+before(() => problems(60, ["rounds pool"]));
+const roundRow = (id) => one("select *,extract(epoch from ends-starts)/3600 as hours from camp_rounds where id=$1", [id]);
+/** Three topics with their own private problems, so other tests cannot drain them. */
+async function lanes(count = 20) {
+  const topics = [uniq("a"), uniq("b"), uniq("c")];
+  const ids = {};
+  for (const t of topics) ids[t] = await problems(count, [t]);
+  return { topics, ids };
+}
+
+describe("scheduling", () => {
+  for (const [mode, hours, count] of [["sprint", 1, 8], ["icpc", 5, 8], ["solo", 5, 8], ["marathon", 168, 60]])
+    test(`a ${mode} lasts ${hours} hours with ${count} problems`, async () => {
+      const c = await camp();
+      const id = await c.round(mode, mode === "marathon" ? { topics: (await lanes()).topics } : {});
+      const r = await roundRow(id);
+      assert.equal(Number(r.hours), hours);
+      assert.equal(r.judge, "cf");
+      assert.equal(new Set(await problemsOf(id)).size, count);
+    });
+
+  test("rejects bad formats, times, counts and topics", async () => {
+    const c = await camp();
+    const { topics } = await lanes();
+    for (const [mode, fields, message] of [
+      ["relay", {}, /competition format/],
+      ["solo", { start: inHours(-1) }, /future start/],
+      ["solo", { start: "soon" }, /future start/],
+      ["solo", { count: 6 }, /7–10/],
+      ["solo", { count: 11 }, /7–10/],
+      ["solo", { count: 7.5 }, /7–10/],
+      ["solo", { name: "x" }, /2–48/],
+      ["marathon", { topics: undefined }, /three different/],
+      ["marathon", { topics: topics.slice(1) }, /three different/],
+      ["marathon", { topics: [topics[0], topics[0], topics[1]] }, /three different/],
+      ["marathon", { topics: [topics[0], topics[1], "DROP;"] }, /three different/],
+    ])
+      await assert.rejects(c.round(mode, fields), message, JSON.stringify([mode, fields]));
+    assert.deepEqual((await c.view(c.leader)).rounds, []);
+  });
+
+  test("only marathons repeat weekly", async () => {
+    const c = await camp();
+    assert.equal((await roundRow(await c.round("sprint", { repeat: true }))).repeat_weekly, false);
+    const { topics } = await lanes();
+    assert.equal((await roundRow(await c.round("marathon", { topics, repeat: true }))).repeat_weekly, true);
+  });
+
+  test("a marathon draws 20 problems per topic, in topic order, easiest first", async () => {
+    const c = await camp();
+    const { topics, ids } = await lanes();
+    const rows = await q(
+      "select problem_id id,topic,pos from camp_problems where round_id=$1 order by pos",
+      [await c.round("marathon", { topics })],
+    );
+    topics.forEach((t, i) => {
+      const lane = rows.slice(i * 20, i * 20 + 20);
+      assert.ok(lane.every((r) => r.topic === t));
+      assert.deepEqual(lane.map((r) => r.id), ids[t]);
+    });
+  });
+
+  test("a problem with two of the chosen tags is drawn once", async () => {
+    const c = await camp();
+    const { topics } = await lanes(20);
+    await problems(5, [topics[0], topics[1]]);
+    const drawn = await problemsOf(await c.round("marathon", { topics }));
+    assert.equal(new Set(drawn).size, 60);
+  });
+
+  test("skips problems that are solved by a member, interactive or retired", async () => {
+    const c = await camp();
+    const { topics, ids } = await lanes(21);
+    const [t] = topics;
+    const solved = ids[t][0];
+    await q(
+      `insert into submissions(user_id,problem_id,submitted_at,verdict,external_submission_id)
+       values($1,$2,now()-interval '1 year','OK',$3)`,
+      [await c.member(), solved, Date.now()],
+    );
+    const excluded = [
+      solved,
+      ...(await problems(3, [t, "interactive"], { rating: 800 })),
+      ...(await problems(3, [t], { rating: 800, active: false })),
+    ];
+    const drawn = await problemsOf(await c.round("marathon", { topics }));
+    assert.equal(drawn.length, 60);
+    for (const id of excluded) assert.ok(!drawn.includes(id));
+  });
+
+  test("prefers problems this bootcamp has not used", async () => {
+    const c = await camp();
+    const { topics } = await lanes(40);
+    const first = await problemsOf(await c.round("marathon", { topics }));
+    const second = await problemsOf(await c.round("marathon", { topics }));
+    assert.equal(new Set([...first, ...second]).size, 120);
+  });
+
+  test("too few problems cancels the whole request", async () => {
+    const c = await camp();
+    const { topics } = await lanes(19);
+    await assert.rejects(c.round("marathon", { topics }), /Too few fresh problems/);
+    assert.deepEqual((await c.view(c.leader)).rounds, []);
+  });
+
+  test("an archive round uses its Kattis problems in order", async () => {
+    const c = await camp();
+    const set = await one("insert into contest_sets(slug,name,url) values($1,'Finals','https://x.test') returning id", [uniq("s")]);
+    const ids = [];
+    for (let i = 0; i < 9; i++) {
+      const slug = uniq("k");
+      ids.push((await one(
+        "insert into problem_catalog(source,external_id,title,url) values('kattis',$1,$1,$2) returning id",
+        [slug, "https://open.kattis.com/problems/" + slug],
+      )).id);
+      await q("insert into contest_set_problems values($1,$2,$3)", [set.id, ids[i], i]);
+    }
+    const full = await c.round("icpc", { set: set.id });
+    assert.equal((await roundRow(full)).judge, "kattis");
+    assert.deepEqual(await problemsOf(full), ids, "ICPC rounds keep the full set");
+    assert.deepEqual(await problemsOf(await c.round("sprint", { set: set.id, count: 7 })), ids.slice(0, 7));
+    await assert.rejects(c.round("sprint", { set: set.id, count: 10 }), /not have enough/);
+    await assert.rejects(c.round("icpc", { set: 2 ** 40 }), /not have enough/);
+  });
+
+  test("problems stay hidden from everyone until the start", async () => {
+    const c = await camp();
+    const id = await c.round("solo");
+    const before = await c.view(c.leader, id);
+    assert.deepEqual(before.problems, []);
+    assert.equal(before.rounds.find((r) => r.id === id).count, 8);
+    await startAgo(id, 1);
+    assert.equal((await c.view(c.leader, id)).problems.length, 8);
+  });
+
+  test("a round from another bootcamp cannot be opened by id", async () => {
+    const [c, other] = [await camp(), await camp()];
+    const id = await other.round("solo");
+    await startAgo(id, 1);
+    const data = await c.view(c.leader, id);
+    assert.equal(data.selected, undefined);
+    assert.deepEqual([data.problems, data.players, data.runs], [[], [], []]);
+  });
+
+  test("a cancelled round disappears and cannot be entered", async () => {
+    const c = await camp();
+    const me = await c.member();
+    const id = await c.round("solo");
+    await c.act(me, "register", { id });
+    await c.act(c.leader, "cancel", { id });
+    const data = await c.view(me, id);
+    assert.deepEqual([data.rounds, data.scores, data.problems], [[], [], []]);
+    await assert.rejects(c.act(me, "register", { id }), /closed/);
+  });
+});
+
+describe("registration", () => {
+  test("team rounds need the captain and three seated members", async () => {
+    const c = await camp();
+    const id = await c.round("icpc");
+    const { captain, people } = await c.team();
+    await assert.rejects(c.act(people[1], "register", { id }), /captain registers/);
+    await assert.rejects(c.act(await c.member(), "register", { id }), /captain registers/);
+    const short = await c.member();
+    await c.act(short, "create", { name: "Short" });
+    await assert.rejects(c.act(short, "register", { id }), /three accepted/);
+    await c.act(captain, "register", { id });
+    await assert.rejects(c.act(captain, "register", { id }), /already exists/);
+    const { players, scores } = await c.view(captain, id);
+    assert.deepEqual(players.map((p) => p.player).sort(), [...people].sort());
+    assert.equal(scores.filter((s) => s.mine).length, 1);
+  });
+
+  test("Codeforces rounds need every handle, Kattis rounds do not", async () => {
+    const c = await camp();
+    const people = [await c.member(), await c.member(), await c.member({ handle: null })];
+    await c.team("Unlinked", people);
+    const id = await c.round("icpc");
+    await assert.rejects(c.act(people[0], "register", { id }), /linked Codeforces handle/);
+    await q("update camp_rounds set judge='kattis' where id=$1", [id]);
+    await c.act(people[0], "register", { id });
+  });
+
+  test("any member enters a solo round, once", async () => {
+    const c = await camp();
+    const id = await c.round("solo");
+    const me = await c.member({ name: "Solo Sam" });
+    await c.act(me, "register", { id });
+    await assert.rejects(c.act(me, "register", { id }), /already exists/);
+    const [score] = (await c.view(me)).scores;
+    assert.deepEqual([score.name, score.team_id], ["Solo Sam", null]);
+  });
+
+  test("closes at the start, for entering and withdrawing", async () => {
+    const c = await camp();
+    const [me, late] = [await c.member(), await c.member()];
+    const id = await c.round("solo");
+    await c.act(me, "register", { id });
+    await startAgo(id, 0);
+    await assert.rejects(c.act(late, "register", { id }), /closed/);
+    await assert.rejects(c.act(me, "unregister", { id }), /closed/);
+    await assert.rejects(c.act(c.leader, "cancel", { id }), /closed/);
+  });
+
+  test("withdrawing removes only your own entry and allows re-entry", async () => {
+    const c = await camp();
+    const [me, other] = [await c.member(), await c.member()];
+    const id = await c.round("solo");
+    for (const who of [me, other]) await c.act(who, "register", { id });
+    await c.act(me, "unregister", { id });
+    assert.deepEqual((await c.view(other, id)).players.map((p) => p.player), [other]);
+    await c.act(me, "register", { id });
+  });
+
+  test("a double click registers a team once", async () => {
+    const c = await camp();
+    const { captain } = await c.team();
+    const id = await c.round("sprint");
+    const results = await Promise.allSettled([1, 2, 3].map(() => c.act(captain, "register", { id })));
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    assert.equal((await c.view(captain, id)).players.length, 3);
+  });
+
+  test("names are fixed at registration", async () => {
+    const c = await camp();
+    const { captain, id: team } = await c.team("Original");
+    const id = await c.round("icpc");
+    await c.act(captain, "register", { id });
+    await q("update camp_teams set name='Renamed' where id=$1", [team]);
+    assert.equal((await c.view(captain)).scores[0].name, "Original");
+  });
+});
+
+describe("assignments", () => {
+  test("cover a started round's own problems, due within a week of its end", async () => {
+    const c = await camp();
+    const id = await c.round("solo");
+    const set = await problemsOf(id);
+    const assign = (fields) => c.act(c.leader, "assign", { id, name: "Review", due: inHours(48), problems: set.slice(0, 2), ...fields });
+    await assert.rejects(assign({}), /this round’s problems/, "not before the start");
+    await startAgo(id, 10);
+    const [foreign] = await problems(1);
+    for (const [fields, message] of [
+      [{ due: inHours(-1) }, /future deadline/],
+      [{ due: inHours(24 * 9) }, /seven days/],
+      [{ problems: [] }, /1–100/],
+      [{ problems: [set[0], foreign] }, /this round’s problems/],
+    ])
+      await assert.rejects(assign(fields), message, JSON.stringify(fields));
+    await assign({ problems: [set[0], set[0], set[1]] });
+    assert.deepEqual((await c.view(await c.member())).assignments[0].problems, [set[0], set[1]]);
+  });
+});
+
+describe("weekly marathons", () => {
+  const next = (guild) => q("select camp_schedule_next($1)", [guild]);
+  const successors = (id) => q("select *,starts from camp_rounds where previous=$1", [id]);
+  const weekly = async (count = 40) => {
+    const c = await camp();
+    return { c, id: await c.round("marathon", { topics: (await lanes(count)).topics, repeat: true }) };
+  };
+
+  test("open next week's round once, with fresh problems and the same settings", async () => {
+    const { c, id } = await weekly();
+    await next(c.guild);
+    assert.equal((await successors(id)).length, 0, "not before this week starts");
+    await startAgo(id, 60);
+    await Promise.all([next(c.guild), next(c.guild), next(c.guild)]);
+    const made = await successors(id);
+    assert.equal(made.length, 1);
+    const old = await roundRow(id);
+    assert.equal(+made[0].starts, +old.ends);
+    assert.deepEqual([made[0].topics, made[0].title, made[0].repeat_weekly], [old.topics, old.title, true]);
+    assert.equal(new Set([...(await problemsOf(id)), ...(await problemsOf(made[0].id))]).size, 120);
+  });
+
+  test("after downtime skip to the next future slot on the same weekday", async () => {
+    const { c, id } = await weekly();
+    await startAgo(id, 60 * 24 * 24); // 24 days: weeks two and three were missed
+    await next(c.guild);
+    const [made] = await successors(id);
+    assert.ok(+made.starts > Date.now());
+    assert.ok(+made.starts <= Date.now() + 7 * 86400_000);
+    assert.equal((+made.starts - +(await roundRow(id)).starts) % (7 * 86400_000), 0);
+  });
+
+  test("cancelling the next round ends the series", async () => {
+    const { c, id } = await weekly();
+    await startAgo(id, 60);
+    await next(c.guild);
+    const [made] = await successors(id);
+    await c.act(c.leader, "cancel", { id: made.id });
+    await next(c.guild);
+    assert.equal((await successors(id)).length, 1);
+    assert.equal((await successors(made.id)).length, 0);
+  });
+
+  test("a failed draw leaves no empty round behind", async () => {
+    const { c, id } = await weekly(20);
+    await startAgo(id, 60);
+    const member = await c.member();
+    for (const p of (await problemsOf(id)).slice(0, 1)) await submit(id, member, p, 5);
+    await assert.rejects(next(c.guild), /Insufficient fresh problems/);
+    assert.equal((await successors(id)).length, 0);
+  });
+});

@@ -397,6 +397,9 @@ def test_battle_start_and_matchmaking(conn, fx) -> None:
 
     arena._matchmake(conn)
     ms = matches_of(conn, bid, "active")
+    # DISTINCT ON (battle_id, problem_id) can insert the second pairing first.
+    # Identify match 1 by the front of the queue, independent of random problem IDs.
+    ms.sort(key=lambda match: ps[match["a_id"]]["queued_at"])
     check("two matches from four", len(ms), 2)
     check("paired in join order", [(m["a_id"], m["b_id"]) for m in ms], [(u1, u2), (u3, u4)])
     check("played at tier 1", {m["tier"] for m in ms}, {1})

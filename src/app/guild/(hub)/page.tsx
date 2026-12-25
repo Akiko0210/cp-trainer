@@ -1,58 +1,25 @@
 import { redirect } from "next/navigation";
-import GuildDoor from "../GuildDoor";
-import LeaveGuild from "../LeaveGuild";
-import Leaderboard from "@/components/Leaderboard";
+import GuildList from "../GuildList";
+import MemberStandings from "../MemberStandings";
+import Bootcamp from "@/components/bootcamp/Bootcamp";
+import { getCamp } from "@/lib/bootcamp";
 import { getSessionUser } from "@/lib/auth";
-import { getGuildActivity, getMyGuild, getStandings } from "@/lib/guild-queries";
+import { getMyGuild } from "@/lib/guild-queries";
 
 export const dynamic = "force-dynamic";
-
-/**
- * The guild's default view: where everyone stands, and what they've been
- * solving. This is the question people open a guild to answer, so it gets the
- * bare /guild URL rather than a tab they have to find.
- */
-export default async function GuildStandingsPage() {
+export default async function GuildHome() {
   const user = await getSessionUser();
   if (!user) redirect("/signin");
-
   const guild = await getMyGuild(user.id);
-  if (!guild) return <GuildDoor />;
-
-  const [standings, activity] = await Promise.all([
-    getStandings(guild.id, "elo"),
-    getGuildActivity(guild.id, 12),
-  ]);
-
-  const solved30 = standings.reduce((n, s) => n + s.solved_30d, 0);
-  const bestStreak = standings.reduce((n, s) => Math.max(n, s.streak), 0);
-
-  return (
-    <div>
-      <div className="mb-3">
-        <h2 className="font-display text-[22px] font-semibold tracking-tight">
-          Standings
-        </h2>
-        <p className="mt-1 text-sm text-muted">
-          Ability is the calibrated Rasch estimate, which prices what you fail as
-          well as what you clear — grinding easy problems can&apos;t move it.
-        </p>
-        <p className="num mt-2 text-xs text-muted">
-          {solved30} solved in 30d
-          <span className="font-sans"> · best streak </span>
-          {bestStreak}
-        </p>
-      </div>
-      <Leaderboard meId={user.id} initial={{ standings, activity }} />
-
-      <div className="mt-10 border-t border-line pt-4">
-        <LeaveGuild
-          guildId={guild.id}
-          name={guild.name}
-          isLeader={guild.my_role === "leader"}
-          lastMember={guild.member_count === 1}
-        />
-      </div>
-    </div>
-  );
+  if (!guild) return <GuildList guilds={[]} activeId={null} />;
+  if (guild.kind === "icpc_bootcamp")
+    return (
+      <Bootcamp
+        key={guild.id}
+        guild={guild.id}
+        user={user.id}
+        initial={await getCamp(guild.id, user.id, null)}
+      />
+    );
+  return <MemberStandings user={user} guild={guild} />;
 }

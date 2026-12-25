@@ -113,8 +113,8 @@ DEPLOY.md has the diagnosis and the verified Railway runbook.
 Create a **Club** or an **ICPC Bootcamp**, then share its eight-character invite
 code or invite link. Membership and role belong to the pair of guild and user.
 A member can join multiple guilds, and reusing an invite opens the existing
-membership. Both guild types use the same standings and arena during this
-release.
+membership. Clubs open on standings. Bootcamps open on team practice and keep
+individual standings under **Members**. Both have access to the arena.
 
 Use **Active guild** on the guild page to choose which roster, standings, and
 arena are shown. **Join or create a guild** opens the invite and creation forms.
@@ -126,6 +126,54 @@ The header, dashboard and live stream follow the current selection:
   with your own row pinned underneath at its real placement if you're below the
   ten, and how many points you are from the crown
 - **`/guild`** — the champions grid and the full boards
+
+### ICPC Bootcamp
+
+1. Choose an **ICPC Bootcamp** in Guilds. Under **Teams**, create a team and
+   invite two members, or accept an invitation. Pending invitations reserve
+   seats for a week. Only the captain registers a full roster. Leaving cancels
+   future team entries and transfers captaincy by seniority. Live and historical
+   rosters stay fixed. Each bootcamp has independent membership and teams.
+2. Leaders and officers use **New round** to schedule training. Captains
+   register under **Rounds** before the clock starts. Individual events are
+   open to any member. For Codeforces, link each handle before registration
+   and submit on Codeforces with that handle. For Kattis, open a problem from
+   the round and submit in that editor. Only round-bound jobs score.
+3. Use the round selector for upcoming, live and past events. **League**
+   adds team points from finished events. Select an entrant on the round
+   leaderboard to inspect pacing, first-try solves, attempts by teammate,
+   topic comparisons, review priorities and upsolves. The six pace bars
+   divide the full contest into equal intervals. Submission counts omit
+   off-keyboard work such as design and testing.
+4. Under **Training**, organizers can assign any subset of an unlocked
+   round to all entries, with a deadline through seven days after the finish.
+   The checklist includes eligible solves already made during that round.
+   **Manage** shows roster and sync status, role changes, seat removal and
+   the latest moderation reasons. Only leaders can appoint officers.
+
+| Format | Problems and duration | Ordering |
+| --- | --- | --- |
+| Sprint | 7–10 in one hour | Each problem awards one point to the earliest Accepted across all teams. Equal timestamps use judge submission ID. |
+| Marathon | 3 distinct CF tags × 20 distinct problems in 168 hours | Total distinct problems solved by any teammate across all topics. Equal totals share rank. |
+| ICPC team | 5 hours, CF draw or complete Kattis archive | Most distinct solves, lowest penalty, earliest last solve |
+| Individual | Same as ICPC team | Per player, outside the team league |
+
+For ICPC scoring, each solved problem adds elapsed whole minutes plus 20 per
+prior eligible rejection. Compile errors, pending results and unsolved problems
+add zero. League points for a positive score are **10 / 7 / 5 / 2** for first,
+second, third and other places. Ties share the place and award. Results can
+settle for two hours after close. The start is inclusive and the end exclusive.
+Use the judge submission time for CF and the database queue receipt for Kattis.
+Later solves within seven days count as practice only.
+
+Draws use the local rated Codeforces catalog, skip interactive problems and
+known guild solves, and prefer previously unused problems. Marathon topics
+default to DP, graphs and math. With weekly repeat enabled, the worker draws
+the next set when the current week begins. Register again for the new week.
+Cancel the upcoming week to stop the series. Codeforces results depend on
+mirror freshness. Sprints and five-hour contests use arena polling, marathons
+use normal sync or **Sync my submissions**. A public handle alone does not
+prove account ownership. Use coach-confirmed rosters for private practice.
 
 ### Who holds what
 
@@ -200,6 +248,7 @@ build with the same local configuration:
 ```sh
 pnpm build
 cp -R .next/static .next/standalone/.next/
+cp -R public .next/standalone/
 HOSTNAME=127.0.0.1 PORT=3000 node --env-file=.env.local .next/standalone/server.js
 ```
 
@@ -235,7 +284,9 @@ The guild is five tabs under one header: **Standings**, **Champions**,
 URL — it is the question people open a guild to answer. They live in a route
 group, so the header and tabs wrap all five without adding a path segment, and
 invite previews (`/guild/join/[code]`) and guild management (`/guild/manage`)
-have their own pages.
+have their own pages. `/guild/manage` lists every guild you belong to; picking
+one makes it active, and **Join a guild** and **Create new guild** open their
+forms in a pop-up.
 
 A challenge finds you wherever you are. Every duel transition — sent,
 accepted, declined, withdrawn, expired, finished — writes a row to a
@@ -455,13 +506,17 @@ contest**: one countdown clock over the whole set, one problem at a time, splits
 measured from the start, then an ICPC-style summary (solved count, penalty, per
 problem splits) with one-tap mistake tagging on the ones that got away.
 
-Kattis has **no public API**, and its `robots.txt` disallows `/users` and
-`/submissions` — so solve state there can never be mirrored the way Codeforces
-is. That is a hard constraint, not a gap: solves come from the app's own timer
-(hitting *Solved* records one) or an explicit *Mark solved*, stored as
-`submissions` rows with `source='manual'` so every solved-check works unchanged
-while staying auditable. The archive itself changes about once a year, so
-refreshing it is a button in Settings, not a schedule.
+**Open Kattis editor** accepts a problem URL, renders the sanitized statement,
+samples and math, and accepts C++ submissions via the official Python client.
+Paste the contents of your own .kattisrc under **Kattis connection**. Each
+account has separate encrypted credentials. Disconnecting cancels queued
+submissions. Keep the editor open for errors, verdicts, a private submission
+link and a failing case number when Kattis supplies one. See [setup](DEPLOY.md#bootcamp-and-open-kattis).
+
+CP Trainer does not scrape Kattis accounts or historical submissions. Personal
+practice also supports marking a solve manually. Manual evidence stays separate
+from judged submissions (`manual` and `kattis_cli`). Only judge-backed results
+can score in a bootcamp. Personal solved totals count distinct problem IDs.
 
 ICPC problems stay out of the mastery model on purpose — Kattis carries no
 topic tags and its 1–10 difficulty is not CF-comparable, so mixing it in would
@@ -472,11 +527,5 @@ corrupt a scale that is currently calibrated. Mistake tags from ICPC sessions
 
 - **ICPC/NAC curated grind modes** — a hand-built `contest → topic` mapping, so
   a category page could recommend "the DP problems from past NAC sets".
-- **Shared virtual contests.** `contest_sessions.user_id` is a single person, so
-  a Kattis set is you against the clock. Making it a room several guildmates
-  share is the one feature where a leaderboard would be *genuinely* real-time —
-  every solve is written by this app rather than fetched from a judge, so it
-  reaches the other screens in well under a second with nothing to poll.
-
 Multi-user auth is no longer deferred: sign-in, sessions, per-device tokens and
 guild membership are all built. See the Guild and Auth sections above.

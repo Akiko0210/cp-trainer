@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import LocalTime from "@/components/LocalTime";
 import { Card, Label } from "@/components/ui";
@@ -31,6 +32,10 @@ export default async function SettingsPage() {
       <h1 className="font-display mb-5 text-[26px] font-semibold tracking-tight">
         Settings
       </h1>
+      <Card className="mb-4">
+        <Label>Judge accounts</Label>
+        <Link className="text-sm text-accent-dk" href="/icpc/kattis#connection">Manage Open Kattis credentials ↗</Link>
+      </Card>
 
       <Card className="mb-4">
         <Label>Codeforces account</Label>

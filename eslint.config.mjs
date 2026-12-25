@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Python worker + its cloned usaco.guide content are not lint targets.
     "worker/**",
+    "public/mathjax/**",
   ]),
 ]);
 

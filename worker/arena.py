@@ -156,6 +156,19 @@ async def _loop() -> None:
 
 async def _pass(conn) -> Status:
     """One sweep + matchmake + poll + settle. Returns what to do next."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            select distinct r.guild_id from camp_rounds r where repeat_weekly
+            and not cancelled and starts<=now()
+            and not exists(select from camp_rounds n where n.previous=r.id)
+        """)
+        for guild in cur.fetchall():
+            try:
+                with conn.transaction():
+                    cur.execute("select camp_schedule_next(%s)", (guild["guild_id"],))
+            except Exception:
+                log.exception("Weekly draw failed for guild %s", guild["guild_id"])
+    conn.commit()
     _sweep(conn)
     # After the sweep: a battle that just went active has everyone queued.
     _matchmake(conn)
@@ -210,7 +223,12 @@ def _watchers(conn) -> list[dict]:
               left join battle_matches m
                 on m.status = 'active' and u.id in (m.a_id, m.b_id)
              where u.cf_handle is not null
-               and (d.id is not null or c.id is not null or m.id is not null)
+               and (d.id is not null or c.id is not null or m.id is not null or exists (
+                    select from camp_players cp join camp_rounds cr on cp.round_id=cr.id
+                    join guild_memberships gm on gm.guild_id=cr.guild_id and gm.user_id=cp.user_id
+                    where cp.user_id=u.id and lower(cp.handle)=lower(u.cf_handle)
+                      and cr.judge='cf' and cr.mode <> 'marathon' and not cr.cancelled
+                      and now()>=cr.starts and now()<cr.ends+interval '3 minutes'))
              group by u.id, u.cf_handle
              order by bullet desc, u.id
             """
@@ -226,10 +244,13 @@ def _status(conn) -> Status:
               exists (select 1 from duels where status = 'active')            as duel,
               exists (select 1 from duels
                        where status = 'active' and mode = 'bullet')           as bullet,
-              exists (select 1 from guild_contests where status = 'active')   as contest,
+              (exists (select 1 from guild_contests where status = 'active')
+                or exists(select from camp_rounds where judge='cf' and mode<>'marathon'
+                 and not cancelled and now()>=starts and now()<ends+interval '3 minutes')) as contest,
               exists (select 1 from battle_matches where status = 'active')   as match,
               (select min(t) from (
                  select starts_at as t from battles where status = 'scheduled'
+                 union all select starts from camp_rounds where not cancelled and starts>now()
                  union all
                  select ends_at   as t from battles where status = 'active') w) as next_wake
             """

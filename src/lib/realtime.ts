@@ -24,6 +24,7 @@ import type { NotificationKind } from "./notification-queries";
   afterwards — they stayed invisible until a reload.
 */
 export type StandingsEvent =
+  | {type:"camp";guild_id:number}
   | {
       type: "mastery";
       guild_id: number;

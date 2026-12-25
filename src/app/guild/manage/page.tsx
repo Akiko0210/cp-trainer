@@ -1,17 +1,22 @@
 import { redirect } from "next/navigation";
-import GuildDoor from "../GuildDoor";
+import GuildList from "../GuildList";
 import { getSessionUser } from "@/lib/auth";
+import { getMyGuild, listMyGuilds } from "@/lib/guild-queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function ManageGuildsPage() {
-  if (!(await getSessionUser())) redirect("/signin");
+  const user = await getSessionUser();
+  if (!user) redirect("/signin");
+  const [active, guilds] = await Promise.all([getMyGuild(user.id), listMyGuilds(user.id)]);
   return (
     <>
-      <a href="/guild" className="mt-6 inline-block text-sm text-accent-dk hover:underline">
-        Back to guilds
-      </a>
-      <GuildDoor />
+      {active && (
+        <a href="/guild" className="mt-6 inline-block text-sm text-accent-dk hover:underline">
+          Back to {active.name}
+        </a>
+      )}
+      <GuildList guilds={guilds} activeId={active?.id ?? null} />
     </>
   );
 }

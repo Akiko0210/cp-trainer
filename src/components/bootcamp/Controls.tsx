@@ -1,0 +1,412 @@
+import { useState, useEffect } from "react";
+import type { CampData, Member, Round } from "@/lib/bootcamp";
+
+export const box =
+  "rounded-(--radius-card) border border-line bg-card p-4 sm:p-5";
+export const action =
+  "rounded-xl bg-accent px-4 py-2 text-sm font-medium text-accent-ink hover:brightness-110 disabled:opacity-50";
+export const quiet =
+  "rounded-xl border border-line px-3 py-2 text-sm font-medium hover:bg-card-2 disabled:opacity-50";
+export const field =
+  "block w-full min-w-0 rounded-xl border border-line bg-page px-3 py-2 text-sm text-ink";
+export const label =
+  "text-[11px] font-semibold uppercase tracking-[.14em] text-muted";
+export const formats = {
+  sprint: [
+    "Sprint",
+    "60 min",
+    "Race to claim each problem. Only the first team to solve it earns a point.",
+  ],
+  marathon: [
+    "Marathon",
+    "7 days",
+    "Three topics, 20 problems each. Every distinct solve by any teammate counts.",
+  ],
+  icpc: [
+    "ICPC team",
+    "5 hours",
+    "Most solves wins. Ties use penalty minutes, then last solve time.",
+  ],
+  solo: [
+    "Individual",
+    "5 hours",
+    "Compete on your own using ICPC scoring. No team points.",
+  ],
+};
+const tags = [
+  "dp",
+  "graphs",
+  "math",
+  "greedy",
+  "binary search",
+  "data structures",
+  "number theory",
+  "trees",
+  "strings",
+  "constructive algorithms",
+  "combinatorics",
+  "geometry",
+  "dfs and similar",
+  "shortest paths",
+  "two pointers",
+  "bitmasks",
+  "implementation",
+  "sortings",
+];
+export function topic(tag: string) {
+  return tag === "dp"
+    ? "Dynamic programming"
+    : tag[0].toUpperCase() + tag.slice(1);
+}
+export type Command = (
+  action: string,
+  values?: Record<string, unknown>,
+) => Promise<boolean>;
+
+export function Schedule({
+  endpoint,
+  run,
+  close,
+}: {
+  endpoint: string;
+  run: Command;
+  close: () => void;
+}) {
+  const [sets, setSets] = useState<{ id: number; name: string }[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(endpoint + "&sets=1", { signal: controller.signal })
+      .then((r) => r.json())
+      .then(setSets)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [endpoint]);
+  const [mode, setMode] = useState<Round["mode"]>("sprint");
+  const [archive, setArchive] = useState(false);
+  const [start] = useState(() => {
+    const d = new Date(Date.now() + 3600000);
+    return new Date(+d - d.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  });
+  return (
+    <form
+      className={box + " space-y-4"}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        void run("schedule", {
+          name: form.get("name"),
+          mode,
+          count: form.get("count") ?? 8,
+          start: new Date(String(form.get("start"))).toISOString(),
+          set: form.get("set"),
+          topics: form.getAll("topic"),
+          repeat: form.has("repeat"),
+        });
+      }}
+    >
+      <div className="flex items-center justify-between">
+        <h2 className="font-display text-xl font-semibold">Schedule a round</h2>
+        <button className={quiet} type="button" onClick={close}>
+          Close
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {(Object.keys(formats) as Round["mode"][]).map((m) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={m === mode}
+            onClick={() => {
+              setMode(m);
+              setArchive(false);
+            }}
+            className={
+              quiet +
+              " text-left aria-pressed:border-accent aria-pressed:bg-accent-soft"
+            }
+          >
+            {formats[m][0]}
+            <span className="block text-xs text-muted">{formats[m][1]}</span>
+          </button>
+        ))}
+      </div>
+      <p className="text-sm text-muted">
+        {formats[mode][2]} Registration closes at the start.
+      </p>
+      <div className="grid gap-3 md:grid-cols-2">
+        <label>
+          Round name
+          <input
+            required
+            minLength={2}
+            maxLength={48}
+            name="name"
+            className={field}
+            placeholder="e.g. Midweek relay"
+          />
+        </label>
+        <label>
+          Starts in your time zone
+          <input
+            required
+            type="datetime-local"
+            name="start"
+            className={field}
+            defaultValue={start}
+          />
+        </label>
+      </div>
+      {mode === "marathon" ? (
+        <>
+          <div className="grid gap-3 md:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <label key={i}>
+                Topic {i + 1}
+                <select className={field} name="topic" defaultValue={tags[i]}>
+                  {tags.map((t) => (
+                    <option key={t} value={t}>
+                      {topic(t)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="repeat" defaultChecked />
+            Repeat weekly with a fresh Codeforces draw
+          </label>
+        </>
+      ) : (
+        <div className="flex flex-wrap gap-3">
+          <label className="min-w-0 flex-1">
+            Problem source
+            <select
+              className={field}
+              name="set"
+              onChange={(e) => setArchive(!!e.target.value)}
+            >
+              <option value="">Codeforces · mixed draw</option>
+              {sets.map((s) => (
+                <option key={s.id} value={s.id}>
+                  Kattis · {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {(mode === "sprint" || !archive) && (
+            <label>
+              Problems
+              <select className={field} defaultValue="8" name="count">
+                {[7, 8, 9, 10].map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+      <p className="text-xs text-muted">
+        {archive
+          ? "Kattis uses the archive order. Each player needs a personal connection to submit."
+          : "The draw skips problems already solved in the guild’s mirrored history."}
+      </p>
+      <button className={action}>Publish round</button>
+    </form>
+  );
+}
+
+export function Teams({
+  data,
+  me,
+  run,
+}: {
+  data: CampData;
+  me: Member;
+  run: Command;
+}) {
+  const [query, setQuery] = useState("");
+  const incoming = data.invitations.filter((i) => i.recipient === me.id);
+  const pending = data.invitations.filter((i) => i.team === me.team);
+  const members = data.members.filter(
+    (m) => !m.team && !pending.some((i) => i.recipient === m.id),
+  );
+  const roster = data.members.filter((m) => m.team === me.team);
+  return (
+    <div className="space-y-4">
+      {incoming.map((i) => (
+        <div key={i.id} className={box + " flex flex-wrap items-center gap-2"}>
+          <span className="mr-auto">
+            <strong>{data.teams.find((t) => t.id === i.team)?.name}</strong>{" "}
+            invited you to join
+          </span>
+          <button
+            className={action}
+            onClick={() => run("accept", { id: i.id })}
+          >
+            Accept
+          </button>
+          <button
+            className={quiet}
+            onClick={() => run("decline", { id: i.id })}
+          >
+            Decline
+          </button>
+        </div>
+      ))}
+      {!me.team && (
+        <form
+          className={box + " flex flex-wrap items-end gap-3"}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run("create", {
+              name: new FormData(e.currentTarget).get("team"),
+            });
+          }}
+        >
+          <label className="min-w-0 flex-1 font-semibold">
+            Start a team of three
+            <input
+              required
+              className={field + " mt-2"}
+              name="team"
+              placeholder="Team name"
+              minLength={2}
+              maxLength={48}
+            />
+          </label>
+          <button className={action}>Create team</button>
+          <p className="w-full text-xs text-muted">
+            Invite two guild members as captain. Joining or creating a team
+            closes other invitations in this guild.
+          </p>
+        </form>
+      )}
+      <div className="grid items-start gap-3 md:grid-cols-2">
+        {[...data.teams]
+          .sort((a, b) => Number(b.id === me.team) - Number(a.id === me.team))
+          .map((t) => {
+            const mine = t.id === me.team;
+            const seated = data.members.filter((m) => m.team === t.id);
+            return (
+              <article
+                key={t.id}
+                className={box + (mine ? " border-accent" : "")}
+              >
+                <div className={label}>
+                  {mine ? "Your team · " : ""}
+                  {seated.length} / 3 seats
+                </div>
+                <h3 className="my-2 break-words font-display text-xl font-semibold">
+                  {t.name}
+                </h3>
+                {seated.map((m) => (
+                  <div
+                    className="flex items-center gap-2 border-t border-line py-2"
+                    key={m.id}
+                  >
+                    <span className="mr-auto truncate">
+                      {m.name}
+                      {m.id === me.id ? " (you)" : ""}
+                    </span>
+                    {m.captain && (
+                      <span className="text-xs text-accent-dk">Captain</span>
+                    )}
+                    {!m.linked && (
+                      <small className="text-muted">CF unlinked</small>
+                    )}
+                  </div>
+                ))}
+                {mine && me.captain && roster.length < 3 && (
+                  <div className="my-3 space-y-2">
+                    {pending.map((i) => (
+                      <div
+                        className="flex items-center justify-between"
+                        key={i.id}
+                      >
+                        {data.members.find((m) => m.id === i.recipient)?.name} ·
+                        pending
+                        <button
+                          className={quiet}
+                          onClick={() => run("withdraw", { id: i.id })}
+                        >
+                          Withdraw
+                        </button>
+                      </div>
+                    ))}
+                    {roster.length + pending.length < 3 && (
+                      <>
+                        <input
+                          className={field}
+                          type="search"
+                          aria-label="Find teammates"
+                          placeholder="Find teammates"
+                          value={query}
+                          onChange={(e) => setQuery(e.target.value)}
+                        />
+                        <div className="max-h-52 overflow-y-auto">
+                          {members
+                            .filter((m) =>
+                              m.name
+                                .toLowerCase()
+                                .includes(query.toLowerCase()),
+                            )
+                            .map((m) => (
+                              <div
+                                key={m.id}
+                                className="flex items-center justify-between py-1"
+                              >
+                                {m.name}
+                                <button
+                                  className={quiet}
+                                  onClick={() => run("invite", { user: m.id })}
+                                >
+                                  Invite
+                                </button>
+                              </div>
+                            ))}
+                          {!members.length && (
+                            <p className="text-muted">
+                              No free members yet. Share the guild invite with
+                              your teammates.
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )}
+                    <p className="text-xs text-muted">
+                      Invitations reserve a seat for seven days.
+                    </p>
+                  </div>
+                )}
+                {mine && (
+                  <button
+                    className="mt-3 text-xs text-muted underline"
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "Leave this team? Future registrations and pending invitations will close. Live rounds keep their roster. The longest-serving remaining member becomes captain.",
+                        )
+                      )
+                        void run("leave");
+                    }}
+                  >
+                    Leave team
+                  </button>
+                )}
+              </article>
+            );
+          })}
+      </div>
+      <p className="text-muted">
+        Looking for a team ·{" "}
+        {data.members
+          .filter((m) => !m.team)
+          .map((m) => m.name)
+          .join(", ") || "Everyone has a seat."}
+      </p>
+    </div>
+  );
+}

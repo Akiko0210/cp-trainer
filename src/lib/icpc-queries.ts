@@ -1,12 +1,9 @@
 import { one, q } from "./db";
 
 /*
-  ICPC practice sets (Kattis). Solve state for these cannot be mirrored — no
-  public API, and robots.txt disallows the profile pages — so "solved" means a
-  row in `submissions` with source='manual', written either by finishing a
-  timed attempt with AC or by an explicit "mark solved". Because those rows
-  live in the same table as the CF mirror, every existing solved-check works
-  unchanged; `source` keeps them auditable.
+  Personal solved checks include manual timer/mark-solved records and actual
+  Accepted results from the optional Kattis CLI worker. The same canonical
+  problem counts once. Only eligible judged attempts feed Bootcamp standings.
 */
 
 export type ContestSet = {

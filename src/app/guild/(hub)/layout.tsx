@@ -76,11 +76,15 @@ export default async function GuildHubLayout({
               </p>
             </div>
           </div>
-          {canInvite && <InviteCode key={guild.id} guildId={guild.id} code={guild.invite_code} />}
+          {canInvite && (guild.kind === "icpc_bootcamp" ?
+            <details className="text-sm text-accent-dk">
+              <summary className="cursor-pointer font-medium">Invite members</summary>
+              <InviteCode key={guild.id} guildId={guild.id} code={guild.invite_code} />
+            </details> : <InviteCode key={guild.id} guildId={guild.id} code={guild.invite_code} />)}
         </div>
       </div>
 
-      <GuildTabs />
+      <GuildTabs bootcamp={guild.kind === "icpc_bootcamp"} />
 
       {children}
     </div>

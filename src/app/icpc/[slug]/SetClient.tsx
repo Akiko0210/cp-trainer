@@ -216,6 +216,7 @@ export default function SetClient({
                 >
                   {p.title}
                 </a>
+                <a className="text-xs text-accent-dk" href={"/icpc/kattis?problem="+encodeURIComponent(p.url)}>C++ editor</a>
                 {p.kattis_difficulty != null && (
                   <span
                     className="num shrink-0 text-xs text-muted"

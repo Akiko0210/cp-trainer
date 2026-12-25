@@ -26,6 +26,7 @@ import broadcast
 import cf_api
 import contests
 import db
+import kattis
 import seed_cf
 import seed_icpc
 import sync
@@ -90,6 +91,8 @@ async def _contest_loop() -> None:
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
     tasks = [asyncio.create_task(_scheduler()), asyncio.create_task(_contest_loop())]
+    if WORKER_TOKEN and kattis.enabled():
+        tasks.extend(asyncio.create_task(kattis.consume(maintenance=i == 0)) for i in range(3))
     # One boot-time poke so a duel, contest or battle that was live (or
     # scheduled) when the worker restarted resumes; if nothing needs it the
     # loop parks itself after a single cheap query.
@@ -120,6 +123,10 @@ def require_token(x_worker_token: str = Header(default="")) -> None:
         return
     if not secrets.compare_digest(x_worker_token, WORKER_TOKEN):
         raise HTTPException(401, "Bad or missing worker token")
+
+
+if WORKER_TOKEN:
+    app.include_router(kattis.router, dependencies=[Depends(require_token)])
 
 
 @app.get("/health")

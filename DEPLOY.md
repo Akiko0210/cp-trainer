@@ -589,3 +589,79 @@ relying on:
 Rotate a secret by changing it in `.env` and running
 `docker compose up -d`. Rotating `WORKER_TOKEN` needs both services restarted
 together, which that command does.
+
+## Bootcamp and Open Kattis
+
+Use a separate worktree, an isolated Postgres database and a dedicated development
+GitHub OAuth application. Its callback must match the preview origin plus
+`/api/auth/callback`. Keep production credentials out of development.
+
+1. Export the same `DATABASE_URL` for the migration runner, web process and
+   Python worker. Set `DATABASE_URL_UNPOOLED` for the live stream. Run
+   `pnpm db:deploy` before restarting either service. Migration 009 adds
+   the camp tables, score views, membership cleanup, judged job storage and
+   submission triggers. It does not import existing manual solves into contests.
+2. Seed Codeforces once with `pnpm seed` and, optionally, archived sets with
+   `pnpm seed:icpc`. Run a single worker for the database. The existing
+   rate limiter covers the arena and periodic imports together. Set
+   `WORKER_URL` on Next and the same random `WORKER_TOKEN` on both services.
+   Use a private network or TLS for this channel. Never log requests or
+   enable body capture on either Kattis endpoint.
+3. The statement reader needs a token-protected worker. For real judging, mount
+   a reviewed, pinned copy of the [official client](https://github.com/Kattis/kattis-cli/blob/master/submit.py)
+   read-only. Set **worker-only** `KATTIS_SUBMIT_PY` to its absolute file path.
+   Generate a key once in the worker environment with
+   `uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`.
+   Store it as `KATTIS_CREDENTIAL_KEY` in worker secrets separately from backups.
+   Do not put that key in the web environment or a committed file. Run
+   `uv sync --frozen` in worker/ and start the worker with these variables exported.
+   The web image serves the vendored MathJax assets from public/. Rebuild
+   both images when upgrading from the multi-guild branch.
+4. Check **Settings → Judge accounts**. Load a public statement. For an
+   authorized pilot account, submit Hello World, verify the verdict against
+   the private Kattis link, test a rejection and disconnect. Check the real
+   CLI interface and service permissions before offering hosted judging.
+   Credentials are verified on actual submission. The adapter injects a fixed
+   Open Kattis host and an account configuration on stdin. It runs up to three
+   isolated client subprocesses with a five-minute timeout. The app never
+   executes C++ locally. Configure OS resource limits for the worker.
+5. Exercise a short sprint with two full teams. Check `camp_attempts`,
+   `camp_scores` and the live standings after sync. Verify a recurring marathon
+   creates one successor with 60 rows in `camp_problems`. Watch for
+   `Weekly draw failed` if a tag is exhausted. Seed more problems and restart
+   the worker to retry the draw. Standalone web deployments without a running
+   worker lack automatic weekly draws and live rounds.
+
+**Private pilot limits.** Link ownership is organizer-confirmed. Use a
+trusted roster. Kattis source is encrypted until claim and cleared on claim
+or cancellation. Jobs expire after two minutes queued or six minutes claimed.
+The queue marks interrupted jobs unresolved instead of sending them again.
+Confirm ambiguous results with Kattis before resubmitting. Compiler details
+are pruned hourly once seven days old while the judge runs. Disconnecting removes the
+connection and cancels queued jobs. Existing judged records remain.
+For key changes, temporarily supply comma-separated Fernet keys newest first.
+Keep the prior keys for reads until all credentials have been replaced or
+rotated and old jobs drained. Losing the keys requires reconnecting accounts.
+Before disabling the judge, drain or cancel queued work. To roll back, stop
+the worker, restore the previous web and worker builds and retain migration
+009 until the recorded results and queued data have been reviewed.
+
+### Local verification
+
+Use a freshly migrated local database with a name ending in `_test` for these
+checks. Point the preview at the same database. Keep the normal worker stopped
+to avoid syncing synthetic handles. The scripts create fixture rows and
+short-lived test sessions. Use a disposable database, separate from real data.
+
+```sh
+pnpm lint
+pnpm exec tsc --noEmit
+pnpm build
+PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py -v
+BOOTCAMP_TEST_ORIGIN=http://127.0.0.1:3368 worker/.venv/bin/python scripts/bootcamp-smoke.py
+```
+
+The smoke test expects a running preview on the stated port. The Kattis
+test uses a fixture CLI and no real credentials. Run the arena regression
+script on a clean database before the smoke fixtures, since it expects
+no other active contests or closing rounds.

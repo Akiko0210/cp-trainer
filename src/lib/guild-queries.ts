@@ -21,7 +21,10 @@ export type Guild = {
   my_role: GuildRole | null;
 };
 
-export type GuildMembership = Pick<Guild, "id" | "name" | "kind" | "my_role">;
+export type GuildMembership = Pick<
+  Guild,
+  "id" | "slug" | "name" | "tagline" | "kind" | "member_count" | "my_role"
+>;
 
 function slugify(name: string): string {
   return name
@@ -74,7 +77,9 @@ export function getRequestGuild(userId: number, req: Request): Promise<Guild | n
 
 export function listMyGuilds(userId: number): Promise<GuildMembership[]> {
   return q<GuildMembership>(
-    `select g.id, g.name, g.kind, m.role as my_role
+    `select g.id, g.slug, g.name, g.tagline, g.kind, m.role as my_role,
+            (select count(*) from guild_memberships c where c.guild_id = g.id)::int
+              as member_count
        from guild_memberships m join guilds g on g.id = m.guild_id
       where m.user_id = $1 order by lower(g.name), g.id`,
     [userId],

@@ -71,7 +71,7 @@ export default async function IcpcPage({
     <div className="pt-6">
       <div className="mb-5">
         <h1 className="font-display text-[26px] font-semibold tracking-tight">
-          ICPC practice
+          ICPC practice <Link href="/icpc/kattis" className="ml-3 text-sm text-accent-dk">Open Kattis editor ↗</Link>
         </h1>
         <p className="mt-1 text-sm text-muted">
           Real problem sets from every rung of the ladder. Run one as a virtual

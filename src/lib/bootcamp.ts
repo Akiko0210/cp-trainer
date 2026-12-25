@@ -1,0 +1,533 @@
+import type { PoolClient } from "pg";
+import { pool, q } from "./db";
+import { guildIdFrom } from "./guild-queries";
+import { workerConfigured } from "./env";
+
+export type Member = {
+  id: number;
+  name: string;
+  team: number | null;
+  captain: boolean;
+  linked: boolean;
+  role: string;
+  sync: string | null;
+  last_run: string | null;
+};
+export type Team = { id: number; name: string };
+export type Invitation = {
+  id: number;
+  team: number;
+  recipient: number;
+  expires: string;
+};
+export type Round = {
+  id: number;
+  title: string;
+  mode: "sprint" | "marathon" | "icpc" | "solo";
+  judge: "cf" | "kattis";
+  starts: string;
+  ends: string;
+  topics: string[];
+  repeat_weekly: boolean;
+  count: number;
+};
+export type Score = {
+  id: number;
+  round_id: number;
+  team_id: number | null;
+  name: string;
+  solves: number;
+  firsts: number;
+  place: number;
+  penalty: number;
+  opening: number | null;
+  mine: boolean;
+  points: number;
+};
+export type Problem = {
+  id: number;
+  pos: number;
+  title: string;
+  topic: string;
+  url: string;
+  rating: number | null;
+};
+export type Run = {
+  entry: number;
+  problem: number;
+  player: number;
+  member: string;
+  verdict: string;
+  sent: string;
+  minutes: number;
+  upsolve: boolean;
+};
+export type CampData = Awaited<ReturnType<typeof getCamp>>;
+
+export async function getCamp(
+  guild: number,
+  user: number,
+  round: number | null,
+) {
+  const [members, teams, invitations, rounds, scores, assignments, history] =
+    await Promise.all([
+      q<Member>(
+        `select u.id,coalesce(u.display_name,u.github_login,u.cf_handle,'Member '||u.id) name,
+      s.team_id team,m.role,ss.status as sync,ss.last_run_at last_run,coalesce(s.captain,false) captain,u.cf_handle is not null linked
+      from guild_memberships m join users u on u.id=m.user_id
+      left join sync_state ss on ss.user_id=u.id and ss.source='cf_api'
+      left join camp_rosters s on s.guild_id=m.guild_id and s.user_id=u.id
+      where m.guild_id=$1 order by s.joined_at, name`,
+        [guild],
+      ),
+      q<Team>(
+        "select id,name from camp_teams where guild_id=$1 and not archived order by name",
+        [guild],
+      ),
+      q<Invitation>(
+        `select id,team_id team,user_id recipient,expires from camp_invites
+       where guild_id=$1 and (user_id=$2 or sender=$2) and expires>now()`,
+        [guild, user],
+      ),
+      q<Round>(
+        `select r.id,r.title,r.mode,r.judge,r.starts,r.ends,r.topics,r.repeat_weekly,
+      (select count(*)::int from camp_problems cp where cp.round_id=r.id) count
+      from camp_rounds r where guild_id=$1 and not cancelled
+      order by case when now()>=starts and now()<ends then 0 when starts>now() then 1 else 2 end,
+        abs(extract(epoch from starts-now())),r.id`,
+        [guild],
+      ),
+      q<Score>(
+        `select s.id,s.round_id,s.team_id,s.name,s.solves,s.firsts,s.place,s.penalty,s.opening,
+        p.user_id is not null mine,
+        case when s.team_id is null or (case when s.mode='sprint' then s.firsts else s.solves end)=0
+          then 0 when place=1 then 10 when place=2 then 7 when place=3 then 5 else 2 end points
+      from camp_scores s left join camp_players p on p.entry_id=s.id and p.user_id=$2
+      where s.guild_id=$1 order by s.round_id,s.place,s.name`,
+        [guild, user],
+      ),
+      q<{
+        id: number;
+        round_id: number;
+        title: string;
+        due: string;
+        problems: number[];
+      }>(
+        `select a.id,a.round_id,a.title,a.due,to_json(a.problems) problems from camp_assignments a join camp_rounds r on r.id=a.round_id
+         where r.guild_id=$1 and not r.cancelled order by a.due desc`,
+        [guild],
+      ),
+      q<{
+        id: number;
+        actor: number;
+        action: string;
+        subject: number;
+        reason: string;
+        created: string;
+      }>(
+        `select a.id,actor,action,subject,reason,a.created from camp_audit a
+         join guild_memberships m on m.guild_id=a.guild_id and m.user_id=$2
+         where a.guild_id=$1 and m.role in ('leader','officer') order by a.id desc limit 30`,
+        [guild, user],
+      ),
+    ]);
+  const selected = rounds.find((r) => r.id === round) ?? rounds[0];
+  const [problems, runs, players] = selected
+    ? await Promise.all([
+        q<Problem>(
+          `select p.id,p.title,p.url,p.rating,c.pos,c.topic from camp_problems c
+      join problem_catalog p on p.id=c.problem_id join camp_rounds r on r.id=c.round_id
+      where r.id=$1 and r.guild_id=$2 and r.starts<=now() and not r.cancelled order by pos`,
+          [selected.id, guild],
+        ),
+        q<Run>(
+          `select a.entry_id entry,a.problem_id problem,p.user_id player,p.name member,a.verdict,a.sent,
+        floor(extract(epoch from a.sent-r.starts)/60)::int minutes,a.sent>=r.ends upsolve
+      from camp_attempts a join camp_rounds r on a.round_id=r.id
+      join camp_players p on p.round_id=r.id and p.user_id=a.user_id
+      where r.id=$1 and r.guild_id=$2 and r.starts<=now()
+      order by a.sent,a.external_id`,
+          [selected.id, guild],
+        ),
+        q<{ entry: number; player: number; name: string }>(
+          `select entry_id entry,user_id player,name from camp_players where round_id=$1 order by name`,
+          [selected.id],
+        ),
+      ])
+    : [[], [], []];
+  return {
+    members,
+    teams,
+    invitations,
+    rounds,
+    scores,
+    assignments,
+    history,
+    problems,
+    runs,
+    players,
+    selected: selected?.id,
+    now: Date.now(),
+    worker: workerConfigured(),
+  };
+}
+
+export class CampError extends Error {}
+function check(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new CampError(message);
+}
+function nameOf(value: unknown) {
+  check(
+    typeof value === "string" &&
+      value.trim().length >= 2 &&
+      value.trim().length <= 48,
+    "Use a name of 2–48 characters.",
+  );
+  return value.trim();
+}
+function idOf(value: unknown) {
+  const id = guildIdFrom(value);
+  check(id, "Select a valid team, member or round.");
+  return id;
+}
+type Command = Record<string, unknown>;
+async function schedule(
+  db: PoolClient,
+  guild: number,
+  user: number,
+  body: Command,
+) {
+  const mode = body.mode;
+  check(
+    mode === "solo" ||
+      mode === "icpc" ||
+      mode === "marathon" ||
+      mode === "sprint",
+    "Choose a competition format.",
+  );
+  const start = new Date(String(body.start));
+  check(
+    Number.isFinite(+start) && +start > Date.now(),
+    "Select a future start time so members can register.",
+  );
+  const topics = mode === "marathon" ? body.topics : ["mixed"];
+  check(
+    Array.isArray(topics) &&
+      (mode !== "marathon" ||
+        (topics.length === 3 && new Set(topics).size === 3)) &&
+      topics.every(
+        (t) => typeof t === "string" && /^[a-z0-9 -]{1,40}$/.test(t),
+      ),
+    "Choose three different topics.",
+  );
+  const set = mode !== "marathon" && body.set ? idOf(body.set) : null;
+  const count = Number(body.count);
+  check(
+    Number.isInteger(count) && count >= 7 && count <= 10,
+    "Choose 7–10 problems.",
+  );
+  const hours = mode === "marathon" ? 168 : mode === "sprint" ? 1 : 5;
+  const {
+    rows: [r],
+  } = await db.query(
+    `insert into camp_rounds(guild_id,title,mode,judge,starts,ends,topics,repeat_weekly,created_by)
+    values($1,$2,$3,$4,$5::timestamptz,$5::timestamptz+$6*interval '1 hour',$7,$8,$9) returning id`,
+    [
+      guild,
+      nameOf(body.name),
+      mode,
+      set ? "kattis" : "cf",
+      start,
+      hours,
+      topics,
+      mode === "marathon" && body.repeat === true,
+      user,
+    ],
+  );
+  if (set) {
+    const { rowCount } = await db.query(
+      `insert into camp_problems(round_id,problem_id,pos,topic)
+      select $1,p.id,row_number() over(order by sp.ordering,p.id),'archive'
+      from contest_set_problems sp join problem_catalog p on p.id=sp.problem_id
+      where sp.set_id=$2 and p.source='kattis' order by sp.ordering,p.id limit $3`,
+      [r.id, set, mode === "sprint" ? count : null],
+    );
+    check(
+      rowCount && (mode !== "sprint" || rowCount === count),
+      "This archive does not have enough problems.",
+    );
+  } else {
+    await db.query("select camp_draw($1,$2,$3)", [
+      r.id,
+      topics,
+      mode === "marathon" ? 20 : count,
+    ]);
+  }
+  return r.id as number;
+}
+
+async function register(
+  db: PoolClient,
+  round: Round,
+  guild: number,
+  user: number,
+  team: number | null,
+) {
+  const solo = round.mode === "solo";
+  const { rows: players } = await db.query(
+    `select u.id,u.cf_handle,coalesce(u.display_name,u.github_login,u.cf_handle,'Member '||u.id) name,
+    t.name team_name from users u join guild_memberships m on m.user_id=u.id and m.guild_id=$1
+    left join camp_seats s on s.guild_id=m.guild_id and s.user_id=u.id
+    left join camp_teams t on t.id=s.team_id
+    where case when $2::boolean then u.id=$3 else s.team_id=$4 end`,
+    [guild, solo, user, team],
+  );
+  check(
+    players.length === (solo ? 1 : 3),
+    "You need three accepted members to compete.",
+  );
+  check(
+    round.judge !== "cf" || players.every((p) => p.cf_handle),
+    "Each entrant needs a linked Codeforces handle.",
+  );
+  const {
+    rows: [entry],
+  } = await db.query(
+    `insert into camp_entries(round_id,team_id,name) values($1,$2,$3) returning id`,
+    [
+      round.id,
+      solo ? null : team,
+      solo ? players[0].name : players[0].team_name,
+    ],
+  );
+  await db.query(
+    `insert into camp_players(round_id,entry_id,user_id,handle,name)
+    select $1,$2,* from unnest($3::bigint[],$4::text[],$5::text[])`,
+    [
+      round.id,
+      entry.id,
+      players.map((p) => p.id),
+      players.map((p) => p.cf_handle),
+      players.map((p) => p.name),
+    ],
+  );
+}
+
+async function change(
+  db: PoolClient,
+  guild: number,
+  user: number,
+  body: Command,
+) {
+  // All roster writes (including guild departure) lock the same guild first.
+  await db.query("select id from guilds where id=$1 for update", [guild]);
+  const {
+    rows: [me],
+  } = await db.query(
+    `select m.role,s.team_id,s.captain from guild_memberships m
+    join guilds g on g.id=m.guild_id left join camp_rosters s on s.guild_id=m.guild_id and s.user_id=m.user_id
+    where m.guild_id=$1 and m.user_id=$2 and g.kind='icpc_bootcamp'`,
+    [guild, user],
+  );
+  check(me, "Join this bootcamp first.");
+  const admin = me.role !== "member";
+  switch (body.action) {
+    case "create": {
+      check(!me.team_id, "You already have a team in this guild.");
+      const {
+        rows: [team],
+      } = await db.query(
+        "insert into camp_teams(guild_id,name) values($1,$2) returning id",
+        [guild, nameOf(body.name)],
+      );
+      await db.query(
+        "insert into camp_seats(guild_id,team_id,user_id,seat) values($1,$2,$3,1)",
+        [guild, team.id, user],
+      );
+      await db.query(
+        "delete from camp_invites where guild_id=$1 and user_id=$2",
+        [guild, user],
+      );
+      break;
+    }
+    case "invite": {
+      check(me.captain, "Only your captain can send invitations.");
+      const target = idOf(body.user);
+      await db.query(
+        "delete from camp_invites where team_id=$1 and expires<=now()",
+        [me.team_id],
+      );
+      const { rowCount } = await db.query(
+        `insert into camp_invites(guild_id,team_id,user_id,sender)
+        select $1,$2,$3,$4 from guild_memberships m where m.guild_id=$1 and m.user_id=$3
+        and not exists(select from camp_seats where guild_id=$1 and user_id=$3)
+        and (select count(*) from camp_seats where team_id=$2)+(select count(*) from camp_invites where team_id=$2)<3`,
+        [guild, me.team_id, target, user],
+      );
+      check(rowCount, "Check the open seats and the member’s team status.");
+      break;
+    }
+    case "accept":
+    case "decline":
+    case "withdraw": {
+      const {
+        rows: [invite],
+      } = await db.query(
+        `select * from camp_invites where guild_id=$1 and id=$2 and expires>now() for update`,
+        [guild, idOf(body.id)],
+      );
+      check(
+        invite &&
+          (body.action === "withdraw"
+            ? invite.sender === user
+            : invite.user_id === user),
+        "This invitation is unavailable.",
+      );
+      if (body.action === "accept") {
+        check(!me.team_id, "Leave your current team before joining another.");
+        const { rowCount } = await db.query(
+          `insert into camp_seats(guild_id,team_id,user_id,seat)
+          select $1,$2,$3,n from generate_series(1,3) n
+          where not exists(select from camp_seats where team_id=$2 and seat=n)
+          order by n limit 1`,
+          [guild, invite.team_id, user],
+        );
+        check(rowCount, "This team is full.");
+        await db.query(
+          "delete from camp_invites where guild_id=$1 and user_id=$2",
+          [guild, user],
+        );
+      } else
+        await db.query("delete from camp_invites where id=$1", [invite.id]);
+      break;
+    }
+    case "leave":
+      await db.query(
+        "delete from camp_seats where guild_id=$1 and user_id=$2",
+        [guild, user],
+      );
+      break;
+    case "remove":
+    case "promote":
+    case "demote": {
+      check(admin, "Organizer access required.");
+      const target = idOf(body.user);
+      check(target !== user, "Choose another member.");
+      const reason = nameOf(body.reason);
+      if (body.action === "remove") {
+        const { rowCount } = await db.query(
+          "delete from camp_seats where guild_id=$1 and team_id=$2 and user_id=$3",
+          [guild, idOf(body.team), target],
+        );
+        check(rowCount, "That seat has already changed.");
+      } else {
+        check(me.role === "leader", "Only leaders can appoint officers.");
+        const { rowCount } = await db.query(
+          "update guild_memberships set role=$3 where guild_id=$1 and user_id=$2 and role=$4",
+          [
+            guild,
+            target,
+            body.action === "promote" ? "officer" : "member",
+            body.action === "promote" ? "member" : "officer",
+          ],
+        );
+        check(rowCount, "Check this member’s current role.");
+      }
+      await db.query(
+        "insert into camp_audit(guild_id,actor,action,subject,reason) values($1,$2,$3,$4,$5)",
+        [guild, user, body.action, target, reason],
+      );
+      break;
+    }
+    case "assign": {
+      check(admin, "Only organizers can publish training.");
+      const due = new Date(String(body.due));
+      check(
+        Number.isFinite(+due) && +due > Date.now(),
+        "Pick a future deadline.",
+      );
+      check(
+        Array.isArray(body.problems) &&
+          body.problems.length > 0 &&
+          body.problems.length <= 100,
+        "Select 1–100 problems.",
+      );
+      const ids = [...new Set(body.problems.map(idOf))];
+      const { rowCount } = await db.query(
+        `insert into camp_assignments(round_id,title,due,created_by,problems)
+        select r.id,$3,$4,$5,$6 from camp_rounds r where r.id=$1 and r.guild_id=$2
+        and r.starts<=now() and not r.cancelled and $4<=r.ends+interval '7 days'
+        and (select count(*) from camp_problems where round_id=r.id and problem_id=any($6::bigint[]))=cardinality($6)`,
+        [idOf(body.id), guild, nameOf(body.name), due, user, ids],
+      );
+      check(
+        rowCount,
+        "Choose this round’s problems and a deadline within seven days of its end.",
+      );
+      break;
+    }
+    case "schedule":
+      check(admin, "Only organizers can schedule events.");
+      return schedule(db, guild, user, body);
+    case "register":
+    case "unregister":
+    case "cancel": {
+      const {
+        rows: [round],
+      } = await db.query(
+        "select * from camp_rounds where guild_id=$1 and id=$2 and not cancelled and starts>clock_timestamp() for update",
+        [guild, idOf(body.id)],
+      );
+      check(round, "Registration has closed.");
+      if (body.action === "cancel") {
+        check(admin, "Only organizers can cancel events.");
+        await db.query(
+          "update camp_rounds set cancelled=true,repeat_weekly=false where id=$1",
+          [round.id],
+        );
+      } else {
+        check(
+          round.mode === "solo" || me.captain,
+          "The captain registers your team.",
+        );
+        if (body.action === "register")
+          await register(db, round, guild, user, me.team_id);
+        else
+          await db.query(
+            `delete from camp_entries e using camp_players p where p.entry_id=e.id and p.round_id=$1 and p.user_id=$2`,
+            [round.id, user],
+          );
+      }
+      break;
+    }
+    default:
+      throw new CampError("Unknown action.");
+  }
+}
+
+export async function updateCamp(guild: number, user: number, body: Command) {
+  const db = await pool.connect();
+  try {
+    await db.query("begin");
+    const selected = await change(db, guild, user, body);
+    await db.query(
+      "select pg_notify('standings',json_build_object('type','camp','guild_id',$1::bigint)::text)",
+      [guild],
+    );
+    await db.query("commit");
+
+    return { selected };
+  } catch (error) {
+    await db.query("rollback");
+    const code = (error as { code?: string }).code;
+    if (code === "23505")
+      throw new CampError("That name, invitation or entry already exists.");
+    if (code === "P0001")
+      throw new CampError(
+        "Too few fresh problems. Seed the Codeforces catalog or change the topics.",
+      );
+    throw error;
+  } finally {
+    db.release();
+  }
+}

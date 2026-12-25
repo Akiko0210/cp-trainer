@@ -647,7 +647,10 @@ GitHub OAuth application. Its callback must match the preview origin plus
    the camp tables, score views, membership cleanup, judged job storage and
    submission triggers. It does not import existing manual solves into contests.
    Migration 010 adds the submission language and the view virtual contests are
-   scored from. It changes no existing rows.
+   scored from. It changes no existing rows. Migration 012 opens marathons and
+   5-hour rounds to anyone who submits. Existing registrations are kept, but
+   those without a submission disappear from the standings, finished rounds
+   included.
 2. Seed Codeforces once with `pnpm seed` and, optionally, archived sets with
    `pnpm seed:icpc`. Run a single worker for the database. The existing
    rate limiter covers the arena and periodic imports together. Set
@@ -674,7 +677,9 @@ GitHub OAuth application. Its callback must match the preview origin plus
    isolated client subprocesses with a five-minute timeout. The app never
    executes submitted code locally. Configure OS resource limits for the worker.
 5. Exercise a short sprint with two full teams. Check `camp_attempts`,
-   `camp_scores` and the live standings after sync. Verify a recurring marathon
+   `camp_scores` and the live standings after sync. In a 5-hour round, submit
+   from an unregistered full team and check that it appears after the
+   submission and not before. Verify a recurring marathon
    creates one successor with 60 rows in `camp_problems`. Watch for
    `Weekly draw failed` if a tag is exhausted. Seed more problems and restart
    the worker to retry the draw. Standalone web deployments without a running

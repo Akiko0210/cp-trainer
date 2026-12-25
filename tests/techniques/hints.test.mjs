@@ -105,6 +105,16 @@ describe("while competing on a problem, its hint is off", () => {
       await q("insert into camp_problems values($1,$2,0,'dp')", [r.id, problem]);
       return [[leader], () => q("update camp_rounds set ends=now() where id=$1", [r.id])];
     },
+    "open bootcamp round, before submitting anything": async (problem) => {
+      const { guild, leader, member } = await camp();
+      const r = await one(
+        `insert into camp_rounds(guild_id,title,mode,judge,starts,ends,created_by)
+         values($1,'R','marathon','cf',now()-interval '1 minute',now()+interval '1 hour',$2) returning id`,
+        [guild, leader],
+      );
+      await q("insert into camp_problems values($1,$2,0,'dp')", [r.id, problem]);
+      return [[leader, await member()], () => q("update camp_rounds set ends=now() where id=$1", [r.id])];
+    },
     duel: async (problem) => {
       const { guild, leader, member } = await camp();
       const rival = await member();

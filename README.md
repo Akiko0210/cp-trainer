@@ -133,14 +133,23 @@ The header, dashboard and live stream follow the current selection:
 
 1. Choose an **ICPC Bootcamp** in Guilds. Under **Teams**, create a team and
    invite two members, or accept an invitation. Pending invitations reserve
-   seats for a week. Only the captain registers a full roster. Leaving cancels
-   future team entries and transfers captaincy by seniority. Live and historical
-   rosters stay fixed. Each bootcamp has independent membership and teams.
-2. Leaders and officers use **New round** to schedule training. Captains
-   register under **Rounds** before the clock starts. Individual events are
-   open to any member. For Codeforces, link each handle before registration
-   and submit on Codeforces with that handle. For Kattis, open a problem from
-   the round and submit in that editor. Only round-bound jobs score.
+   seats for a week. Leaving transfers captaincy by seniority. Each bootcamp
+   has independent membership and teams.
+2. Leaders and officers use **New round** to schedule training. **Marathons and
+   5-hour rounds need no registration.** Any full team of three can start at any
+   point before the end, and appears on the leaderboard with its first
+   submission, accepted or not. Individual rounds work the same way for any
+   member. The clock is the round's, so a late start doesn't reset penalties.
+   Sprints last an hour, so the captain still registers before the start.
+   For Codeforces, link your handle and submit there. For Kattis, open a problem
+   from the round and submit in that editor. Only round-bound jobs score.
+
+   A team that forms during a round counts from the moment it has three members.
+   Its first submission fixes the lineup for that round: people who leave still
+   count for it, and later arrivals don't. In a 5-hour Codeforces round, a first
+   submission can take a few minutes to show up, because the worker checks the
+   guild one member at a time. In a marathon it arrives with the regular sync.
+   **Sync submissions** checks at once.
 3. Open a round from **Rounds** to see problems, standings and insights.
    A marathon has three topic cards and an **Overall** card. Overall adds
    the three solve counts and shows all 60 problems when selected. Each
@@ -150,7 +159,7 @@ The header, dashboard and live stream follow the current selection:
    Only the overall placement earns league points.
    **Unsolved** excludes later practice solves. **Retry** narrows that list to
    attempted problems. Open a result to see the attempts for that problem.
-4. **Insights** starts with the registered team or individual. For spectators,
+4. **Insights** starts with your team, or you in an individual round. For spectators,
    the leader is the starting point. Select a competitor to compare, then
    select them again to remove the comparison. In ICPC and individual rounds
    the graph tracks distinct accepted problems from 0:00 to 5:00. Sprints
@@ -566,8 +575,9 @@ You see the results in two places. Each area page lists its **Techniques**, and
 each technique lists its problems from both judges. **Hint**, on an ICPC set and
 on the solve page, names the technique first and shows the approach only on a
 second click. Both leave out any problem you are competing on at that moment, in
-a virtual contest, bootcamp round, duel, guild contest or battle. The server
-checks this, not the page.
+a virtual contest, bootcamp round, duel, guild contest or battle. An open
+bootcamp round counts for the whole guild, since anyone may still join. The
+server checks this, not the page.
 
 It can be wrong, and the page says so. Codeforces offers no statements through
 its API, so there the model gets the title, tags and rating, and is told to say

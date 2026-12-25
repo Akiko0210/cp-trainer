@@ -22,12 +22,12 @@ export function indexResults(runs: Run[]) {
   return result;
 }
 
-export function problemLink(p: Problem, round: Round, registered: boolean) {
+export function problemLink(p: Problem, round: Round, playing: boolean) {
   if (round.judge === "cf") return p.url;
   return (
     "/icpc/kattis?problem=" +
     encodeURIComponent(p.url) +
-    (registered ? "&round=" + round.id : "")
+    (playing ? "&round=" + round.id : "")
   );
 }
 
@@ -173,7 +173,7 @@ function TopicCard({
             ))}
           </ol>
         ) : (
-          <p className="p-2 text-xs text-muted">No registered teams.</p>
+          <p className="p-2 text-xs text-muted">No submissions yet.</p>
         )}
         {rows.length > 0 && (
           <button
@@ -262,14 +262,19 @@ function TopicCard({
             </tbody>
           </table>
         ) : (
-          <p className="text-muted">No registered teams.</p>
+          <p className="text-muted">No submissions yet.</p>
         )}
       </dialog>
     </div>
   );
 }
 
-export function Board({ data, round, scores }: Props) {
+export function Board({
+  data,
+  round,
+  scores,
+  playing,
+}: Props & { playing: boolean }) {
   const marathon = round.mode === "marathon";
   const sprint = round.mode === "sprint";
   const params = useSearchParams();
@@ -281,7 +286,7 @@ export function Board({ data, round, scores }: Props) {
   const [opened, setOpened] = useState<number>();
   const mine = scores.find((s) => s.mine);
   const results = indexResults(data.runs);
-  const allowEntry = !!mine && data.now < +new Date(round.ends) + 604800000;
+  const allowEntry = playing && data.now < +new Date(round.ends) + 604800000;
   const rows = data.problems.map((p) => {
     const info = results.get(p.id);
     const attempts = info?.attempts.filter((a) => a.entry === mine?.id) ?? [];
@@ -291,7 +296,7 @@ export function Board({ data, round, scores }: Props) {
   });
   const filters = [
     "All",
-    ...(mine ? ["Unsolved", "Retry"] : []),
+    ...(playing ? ["Unsolved", "Retry"] : []),
     ...(sprint ? ["Unclaimed"] : []),
   ];
   const visible = rows.filter(
@@ -358,10 +363,10 @@ export function Board({ data, round, scores }: Props) {
           {round.judge === "cf" ? "Rating" : ""}
         </span>
         <span className="hidden sm:block">
-          {sprint ? "Claimed by" : mine ? "Solved by" : ""}
+          {sprint ? "Claimed by" : playing ? "Solved by" : ""}
         </span>
         <span className="text-right">
-          {mine ? "Your result" : sprint ? "Claim" : ""}
+          {playing ? "Your result" : sprint ? "Claim" : ""}
         </span>
       </div>
       <ol className="divide-y divide-line border-y border-line">
@@ -432,7 +437,7 @@ export function Board({ data, round, scores }: Props) {
                   </button>
                 ) : (
                   <span className="text-right text-xs text-muted">
-                    {mine
+                    {playing
                       ? "Unsolved"
                       : sprint
                         ? claimed
@@ -519,7 +524,13 @@ export function Standings({
           </button>
         </div>
       ))}
-      {!scores.length && <p className="py-6 text-muted">No registrations.</p>}
+      {!scores.length && (
+        <p className="py-6 text-muted">
+          {sprint
+            ? "No registrations."
+            : `No submissions yet. ${round.mode === "solo" ? "Players" : "Teams"} appear here after their first one.`}
+        </p>
+      )}
     </section>
   );
 }

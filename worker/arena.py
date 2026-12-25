@@ -31,6 +31,11 @@ CF lock, 2.2s per watched player per pass, and nothing here can go under it.
 Bullet players are polled first so the tighter cadence is honoured before a
 big battle's field.
 
+An open round (Bootcamp's 5-hour formats) has no registration, so anybody in the
+guild may be about to enter it. Those members are looked at one per pass, in
+turn, after everyone who is racing; once their first submission enters them they
+are polled like anyone else.
+
 Submissions are written through sync.write_page — the same batched, idempotent
 upsert the mirror uses — and NEVER touch sync_state: the cursor only advances
 on a complete walk (see sync._persist_cursor), and a newest-page peek is
@@ -75,6 +80,8 @@ _wake = asyncio.Event()
 # Players a poke asked to have polled first in the next pass. Drained at the
 # top of that pass.
 _first: set[int] = set()
+# The last member looked at who could still enter an open round.
+_last_candidate = 0
 
 
 @dataclass
@@ -179,6 +186,7 @@ async def _pass(conn) -> Status:
         asked = _first.copy()
         _first.clear()
         watchers.sort(key=lambda w: 0 if w["id"] in asked else 1)
+    watchers += _candidate(conn)
     if watchers:
         topic_ids = tag_topic_ids(conn)
         for w in watchers:
@@ -234,6 +242,32 @@ def _watchers(conn) -> list[dict]:
             """
         )
         return cur.fetchall()
+
+
+def _candidate(conn) -> list[dict]:
+    """The next member, if any, who could enter a live round by submitting.
+
+    One per pass: polling a whole guild for five hours would slow every race
+    sharing the Codeforces lock."""
+    global _last_candidate
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            select u.id, u.cf_handle from users u
+             where u.cf_handle is not null and exists (
+                   select from camp_rounds r
+                   join guild_memberships m on m.guild_id=r.guild_id and m.user_id=u.id
+                   where r.judge='cf' and r.mode in ('icpc','solo') and not r.cancelled
+                     and now()>=r.starts and now()<r.ends+interval '3 minutes'
+                     and camp_eligible(r.id,u.id,least(now(),r.ends-interval '1 second')))
+             order by u.id<=%s, u.id limit 1
+            """,
+            (_last_candidate,),
+        )
+        found = cur.fetchall()
+    if found:
+        _last_candidate = found[0]["id"]
+    return found
 
 
 def _status(conn) -> Status:

@@ -51,7 +51,8 @@ class Base(TestCase):
     def member(self, gid):
         handle = "w_" + uuid4().hex[:12]
         uid = self.sql("insert into users(cf_handle) values(%s) returning id", handle)[0]["id"]
-        self.sql("insert into guild_memberships(guild_id,user_id) values(%s,%s)", gid, uid)
+        self.sql("""insert into guild_memberships(guild_id,user_id,joined_at)
+            values(%s,%s,now()-interval '30 days')""", gid, uid)
         return uid
 
     def round(self, gid, uid, mode="solo", judge="cf", starts="-10 minutes", ends="1 hour", **extra):
@@ -90,6 +91,18 @@ class PollingTests(Base):
                 self.sql("update camp_rounds set cancelled=true where id=%s", rid)
                 self.assertFalse(self.polled(player))
                 self.assertFalse(arena._status(self.conn).live)
+
+    def test_members_who_could_enter_are_checked_in_turn(self):
+        gid = self.guild()
+        members = [self.member(gid) for _ in range(3)]
+        rid = self.round(gid, members[0])
+        self.enter(rid, members[0])
+        arena._last_candidate = 0
+        seen = [arena._candidate(self.conn)[0]["id"] for _ in range(4)]
+        self.assertEqual(seen, [members[1], members[2]] * 2, "entrants are polled every pass already")
+        for change in ("mode='sprint'", "mode='marathon'", "mode='icpc'", "mode='solo',judge='kattis'"):
+            self.sql(f"update camp_rounds set {change} where id=%s", rid)
+            self.assertEqual(arena._candidate(self.conn), [], change)
 
     def test_who_is_not_polled(self):
         gid = self.guild()
@@ -213,7 +226,7 @@ class KattisRoundTests(Base):
     def kattis_round(self, *players, **options):
         rid = self.round(self.gid, self.uid, judge="kattis", **options)
         self.sql("insert into camp_problems values(%s,%s,1,'archive')", rid, self.pid)
-        self.entry = self.enter(rid, *players)
+        self.entry = self.enter(rid, *players) if players else None
         return rid
 
     def call(self, action, **values):
@@ -236,11 +249,14 @@ class KattisRoundTests(Base):
             self.assertTrue(kattis.process())
 
     def solves(self):
-        return self.sql("select solves from camp_scores where id=%s", self.entry)[0]["solves"]
+        rows = self.sql("select solves from camp_scores where id=%s", self.entry)
+        return rows[0]["solves"] if rows else 0  # Not listed before a first submission.
 
     def test_only_entrants_submit_and_only_while_open(self):
         for label, players, options in (
-            ("not registered", (), {}),
+            ("a sprint nobody registered for", (), {"mode": "sprint"}),
+            ("a team round without a team", (), {"mode": "icpc"}),
+            ("not entered before the end", (), {"ends": "-1 minute"}),
             ("not started", (self.uid,), {"starts": "5 minutes"}),
             ("a week after the end", (self.uid,), {"starts": "-9 days", "ends": "-8 days"}),
         ):
@@ -250,6 +266,35 @@ class KattisRoundTests(Base):
         self.refused(403, rid, slug="another")
         self.sql("update camp_rounds set cancelled=true where id=%s", rid)
         self.refused(403, rid)
+
+    def test_a_first_submission_enters_an_open_round(self):
+        rid = self.kattis_round()
+        listed = lambda: self.sql("select id,solves,penalty from camp_scores where round_id=%s", rid)
+        self.assertEqual(kattis.event(self.conn, rid, self.uid, self.slug)["title"], "Test")
+        self.conn.commit()
+        self.submit(rid)
+        self.assertEqual(listed(), [], "not before Kattis has it")
+        self.judge("Wrong Answer", 9101)
+        self.assertEqual([r["solves"] for r in listed()], [0])
+        self.submit(rid)
+        self.judge("Accepted", 9102)
+        self.assertEqual([(r["solves"], r["penalty"]) for r in listed()], [(1, 30)])
+
+    def test_a_team_enters_together(self):
+        mates = [self.member(self.gid), self.member(self.gid)]
+        team = self.sql("insert into camp_teams(guild_id,name) values(%s,'Trio') returning id", self.gid)[0]["id"]
+        for seat, uid in enumerate([self.uid, *mates], 1):
+            self.sql(
+                "insert into camp_seats(guild_id,team_id,user_id,seat,joined_at) values(%s,%s,%s,%s,now()-interval '1 day')",
+                self.gid, team, uid, seat,
+            )
+        self.refused(403, self.kattis_round(mode="sprint"))
+        rid = self.kattis_round(mode="icpc")
+        self.submit(rid)
+        self.judge("Accepted", 9103)
+        rows = self.sql("select name,team_id,solves from camp_scores where round_id=%s", rid)
+        self.assertEqual([tuple(r.values()) for r in rows], [("Trio", team, 1)])
+        self.assertEqual(len(self.sql("select user_id from camp_players where round_id=%s", rid)), 3)
 
     def test_code_limits_and_pending_jobs(self):
         rid = self.kattis_round(self.uid)

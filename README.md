@@ -145,7 +145,7 @@ The header, dashboard and live stream follow the current selection:
    topic comparisons, review priorities and upsolves. The six pace bars
    divide the full contest into equal intervals. Submission counts omit
    off-keyboard work such as design and testing.
-4. Under **Training**, organizers can assign any subset of an unlocked
+4. Under **Training**, organizers can use **Create assignment** and **Publish assignment** to assign any subset of an unlocked
    round to all entries, with a deadline through seven days after the finish.
    The checklist includes eligible solves already made during that round.
    **Manage** shows roster and sync status, role changes, seat removal and

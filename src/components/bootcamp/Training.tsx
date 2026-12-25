@@ -12,6 +12,13 @@ import {
 } from "./Controls";
 import { problemLink } from "./Board";
 
+function localMinute(timestamp: number) {
+  const date = new Date(timestamp);
+  return new Date(timestamp - date.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 16);
+}
+
 export function Training({
   data,
   round,
@@ -29,13 +36,15 @@ export function Training({
 }) {
   const [chosen, setChosen] = useState<number[]>([]);
   const [editing, setEditing] = useState(false);
+  const [due, setDue] = useState("");
+  const [dueError, setDueError] = useState("");
   const assignments = data.assignments.filter((a) => a.round_id === round.id);
   const mine = scores.find((s) => s.mine);
   const deadline = +new Date(round.ends) + 604800000;
-  const canAssign = admin && deadline > data.now && !!data.problems.length;
-  const teamsWithAttempts = new Set(
-    data.runs.filter((a) => !a.upsolve).map((a) => a.entry),
-  );
+  const lastMinute = Math.floor(deadline / 60_000) * 60_000;
+  const canAssign = admin && lastMinute > data.now && !!data.problems.length;
+  const recipients =
+    round.mode === "solo" ? "registered players" : "registered teams";
   const other = data.assignments.filter(
     (a) => a.round_id !== round.id && +new Date(a.due) > data.now,
   );
@@ -47,15 +56,26 @@ export function Training({
             Training · {round.title}
           </h3>
           {canAssign && (
-            <button className={action} onClick={() => setEditing(!editing)}>
-              {editing ? "Close" : "+ Assignment"}
+            <button
+              type="button"
+              className={editing ? quiet : action}
+              onClick={() => {
+                if (!editing) {
+                  setDue(
+                    localMinute(Math.min(Date.now() + 86_400_000, lastMinute)),
+                  );
+                  setDueError("");
+                }
+                setEditing(!editing);
+              }}
+            >
+              {editing ? "Close editor" : "Create assignment"}
             </button>
           )}
         </div>
         <p className="mt-2 text-muted">
-          {teamsWithAttempts.size} of {scores.length} entries attempted a
-          problem during the round. Practice counts toward assignments through
-          the due date. It leaves the competition score unchanged.
+          Publish a set of practice problems from this round and track
+          completion.
         </p>
         {editing && (
           <form
@@ -63,11 +83,25 @@ export function Training({
             onSubmit={async (e) => {
               e.preventDefault();
               const form = new FormData(e.currentTarget);
+              const dueAt = Date.parse(due);
+              if (
+                !Number.isFinite(dueAt) ||
+                dueAt <= Date.now() ||
+                dueAt > deadline
+              ) {
+                setDueError(
+                  "Choose a future date and time within the practice window.",
+                );
+                e.currentTarget
+                  .querySelector<HTMLInputElement>("[name=due]")
+                  ?.focus();
+                return;
+              }
               if (
                 await run("assign", {
                   id: round.id,
                   name: form.get("name"),
-                  due: new Date(String(form.get("due"))).toISOString(),
+                  due: new Date(dueAt).toISOString(),
                   problems: chosen,
                 })
               ) {
@@ -78,7 +112,7 @@ export function Training({
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <label>
-                Assignment
+                Assignment name
                 <input
                   className={field}
                   required
@@ -92,16 +126,36 @@ export function Training({
                 Due in local time
                 <input
                   className={field}
-                  required
                   name="due"
                   type="datetime-local"
+                  value={due}
+                  max={localMinute(lastMinute)}
+                  aria-describedby="assignment-deadline"
+                  aria-invalid={!!dueError}
+                  onChange={(e) => {
+                    setDue(e.target.value);
+                    setDueError("");
+                  }}
+                  onInvalid={() =>
+                    setDueError(
+                      "Enter a complete date and time by the latest deadline.",
+                    )
+                  }
                 />
+                <span
+                  id="assignment-deadline"
+                  className="mt-1 block text-xs text-muted"
+                >
+                  Latest deadline ·{" "}
+                  <LocalTime iso={new Date(lastMinute).toISOString()} />
+                </span>
+                {dueError && (
+                  <span role="alert" className="mt-1 block text-sm">
+                    {dueError}
+                  </span>
+                )}
               </label>
             </div>
-            <p>
-              Latest deadline ·{" "}
-              <LocalTime iso={new Date(deadline).toISOString()} />
-            </p>
             <div className="flex flex-wrap gap-2">
               {[...new Set(data.problems.map((p) => p.topic))].map((t) => (
                 <button
@@ -134,13 +188,24 @@ export function Training({
                       )
                     }
                   />
-                  {p.pos}. {p.title}
+                  <span className="min-w-0 flex-1">{p.title}</span>
+                  <span className="text-xs text-muted">{topic(p.topic)}</span>
                 </label>
               ))}
             </div>
-            <button className={action} disabled={!chosen.length}>
-              Assign {chosen.length} to all entries
-            </button>
+            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+              <p className="text-sm text-muted">
+                {chosen.length} selected · Visible to all {scores.length}{" "}
+                {recipients}
+              </p>
+              <button
+                type="submit"
+                className={action}
+                disabled={!chosen.length}
+              >
+                Publish assignment
+              </button>
+            </footer>
           </form>
         )}
       </div>

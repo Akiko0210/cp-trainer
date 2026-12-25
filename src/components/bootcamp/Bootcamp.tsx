@@ -176,6 +176,7 @@ export default function Bootcamp({
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [refreshError, setRefreshError] = useState("");
   const [focus, setFocus] = useState<number>();
   const endpoint = "/api/guild/bootcamp?guild=" + guild;
   const { version } = useGuildLive();
@@ -188,15 +189,32 @@ export default function Bootcamp({
       selected.current = id;
       try {
         const response = await fetch(endpoint + (id ? "&round=" + id : ""));
-        if (!response.ok) throw Error();
+        if (response.status === 401)
+          throw new Error(
+            "Your session expired. Sign in again to refresh this round.",
+          );
+        if (response.status === 404)
+          throw new Error(
+            "This Bootcamp is unavailable for the current account.",
+          );
+        if (!response.ok)
+          throw new Error("Couldn’t refresh this round. Try Refresh again.");
         const next: CampData = await response.json();
         if (request.current === sequence) {
           selected.current = next.selected;
           setData(next);
+          setRefreshError("");
         }
-      } catch {
+      } catch (error) {
         if (request.current === sequence)
-          setNotice("Couldn’t refresh. Check your membership and retry.");
+          setRefreshError(
+            error instanceof Error &&
+              error.message.startsWith("Failed to fetch")
+              ? "Couldn’t reach the server to refresh this round."
+              : error instanceof Error
+                ? error.message
+                : "Couldn’t refresh this round.",
+          );
       }
     },
     [endpoint],
@@ -248,6 +266,7 @@ export default function Bootcamp({
       }
       if (action === "sync")
         setNotice("Checked your latest Codeforces submissions.");
+      if (action === "assign") setNotice("Assignment published.");
       if (action === "schedule") {
         setCreating(false);
         setTab("Rounds");
@@ -310,6 +329,11 @@ export default function Bootcamp({
             </button>
           ))}
       </div>
+      {refreshError && (
+        <div role="status" className="rounded-xl bg-card p-3">
+          {refreshError}
+        </div>
+      )}
       {notice && (
         <div role="status" className="rounded-xl bg-accent-soft p-3">
           {notice}

@@ -63,19 +63,24 @@ function TopicCard({
   const mine = rows.find((r) => r.mine);
   const tied = mine && rows.some((r) => !r.mine && r.place === mine.place);
   const title = topic(t) + " standings";
+  const leaders = rows.slice(0, 3);
+  const pinned = mine && !leaders.includes(mine) ? mine : undefined;
+  const shown = pinned ? [...leaders, pinned] : leaders;
   return (
     <div
       className={
-        "flex min-w-0 flex-col rounded-xl border " +
-        (active ? "border-accent bg-accent-soft" : "border-line hover:bg-card")
+        "contents sm:flex sm:min-w-0 sm:flex-col sm:rounded-xl sm:border " +
+        (active
+          ? "sm:border-accent sm:bg-accent-soft"
+          : "sm:border-line sm:hover:bg-card")
       }
     >
       <button
         aria-pressed={active}
         onClick={select}
-        className="flex grow flex-col justify-between gap-3 rounded-t-xl px-2.5 pt-2.5 text-left sm:px-4 sm:pt-4"
+        className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-line p-2.5 text-left aria-pressed:border-accent aria-pressed:bg-accent-soft sm:rounded-b-none sm:border-0 sm:p-4 sm:pb-2"
       >
-        <span className="flex w-full grow flex-col justify-between gap-1 text-xs font-medium sm:flex-row sm:flex-wrap sm:items-baseline sm:text-base">
+        <span className="flex w-full grow flex-col justify-between gap-1 text-xs font-medium lg:flex-row lg:flex-wrap lg:items-baseline sm:text-base">
           <span className="[overflow-wrap:anywhere]">
             {t === "dp" ? (
               <>
@@ -103,50 +108,89 @@ function TopicCard({
           </span>
         )}
       </button>
-      <button
-        aria-haspopup="dialog"
-        aria-label={
-          "View " +
-          title +
-          (mine
-            ? ", " +
-              (tied ? "tied " : "") +
-              "#" +
-              mine.place +
-              " of " +
-              rows.length
-            : "")
+      <div
+        className={
+          "relative order-last col-span-3 flex-1 flex-col rounded-xl border border-line bg-card px-2 py-1 sm:order-none sm:rounded-none sm:border-0 sm:bg-transparent sm:px-2.5 sm:pt-0 " +
+          (active ? "flex" : "hidden sm:flex")
         }
-        onClick={() => dialog.current?.showModal()}
-        className="flex min-h-10 items-center justify-between gap-1 rounded-b-xl px-2.5 py-2 text-xs font-medium text-muted hover:text-accent-dk sm:px-4 sm:py-3"
       >
-        {mine && (
-          <span className="tabular-nums">
-            <span className="font-semibold text-ink">
-              {tied ? "Tied " : ""}#{mine.place}
-            </span>{" "}
-            of {rows.length}
-          </span>
+        {rows.length > 0 ? (
+          <ol aria-label={title} className="grow text-[13px] tabular-nums">
+            {shown.map((row) => (
+              <li key={row.id}>
+                {row === pinned && (
+                  <span
+                    aria-hidden
+                    className="block pl-2 text-xs leading-4 text-muted"
+                  >
+                    …
+                  </span>
+                )}
+                <div
+                  className={
+                    "flex items-center gap-2 rounded-md px-2 py-1.5 " +
+                    (row.mine
+                      ? "bg-accent/15 font-semibold text-accent-dk"
+                      : "text-ink")
+                  }
+                >
+                  <span
+                    className={"w-6 shrink-0 " + (row.mine ? "" : "text-muted")}
+                  >
+                    #{row.place}
+                  </span>
+                  <span className="truncate" title={row.name}>
+                    {row.name}
+                  </span>
+                  {row.mine && <span className="text-xs font-medium">You</span>}
+                  <span className="ml-auto pl-1">
+                    {row.solves}
+                    <span className="sr-only"> solved</span>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="p-2 text-xs text-muted">No registered teams.</p>
         )}
-        <span className="flex items-center gap-1 text-accent-dk">
-          <span className={mine ? "hidden sm:inline" : ""}>Standings</span>
-          <svg
-            aria-hidden
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
+        {rows.length > 0 && (
+          <button
+            aria-haspopup="dialog"
+            aria-label={
+              "View " +
+              title +
+              (mine
+                ? ", " +
+                  (tied ? "tied " : "") +
+                  "#" +
+                  mine.place +
+                  " of " +
+                  rows.length
+                : "")
+            }
+            onClick={() => dialog.current?.showModal()}
+            className="flex w-full items-center justify-between gap-2 px-2 py-2 text-xs font-medium text-accent-dk after:absolute after:inset-0 hover:underline"
           >
-            <path
-              d="m6 3.5 4.5 4.5L6 12.5"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </span>
-      </button>
+            <span>Full standings</span>
+            <svg
+              aria-hidden
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+            >
+              <path
+                d="m6 3.5 4.5 4.5L6 12.5"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        )}
+      </div>
       <dialog
         ref={dialog}
         aria-label={title}

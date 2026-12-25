@@ -147,8 +147,8 @@ The ICPC crawl is polite and takes ~6 minutes.
 
 ### Upgrading to multiple guilds
 
-Run `pnpm db:deploy` before starting the updated web app and worker. The
-migration moves existing guild memberships with their roles and join dates
+Run `pnpm db:deploy` before starting the updated web app and worker (a
+production deploy on Vercel does it for you). The migration moves existing guild memberships with their roles and join dates
 into `guild_memberships` and assigns existing guilds the Club type.
 Deploy the web app and worker together because the old web app reads the legacy
 guild columns. The first visit selects the earliest existing membership, and
@@ -531,16 +531,25 @@ its own token. Rebuild with `cd menubar && ./build.sh`.
 
 Push to `main`; Vercel builds and promotes automatically.
 
-**Migrations are the exception — nothing runs them for you.** When a change
-touches `db/`, apply it yourself, before or immediately after the deploy:
+**Migrations run as part of a production deploy.** `vercel.json` makes
+`scripts/vercel-build.mjs` the build command: it builds, then applies `db/` to
+the database in `DATABASE_URL`, through Neon's direct endpoint. If the build or
+a migration fails, the deploy fails and the version already live keeps serving.
+Preview builds skip this step, because they share production's `DATABASE_URL`.
+The build log shows the database host and each file applied.
 
-```sh
-DATABASE_URL="$CPDB" pnpm db:deploy
-```
+Three things it does not do:
 
-(You can automate this by setting Vercel's build command to
-`node scripts/migrate.mjs && next build`, but then every preview build migrates
-your production database too — which is why it is not the default.)
+- **Back up the database.** Before pushing a migration that drops or rewrites
+  data, create a Neon branch from the production branch. Leave every
+  `DATABASE_URL` as it is: the new branch is only the copy to restore from.
+- **Hold back Railway.** The worker deploys from the same push on its own, so it
+  can briefly run ahead of the database, and stays ahead if the migration fails.
+- **Keep the old site working in between.** The migration lands shortly before
+  the new version is promoted. Dropping a column the live version still reads
+  breaks it for that moment, so add first and drop in a later release.
+
+To apply migrations by hand, `DATABASE_URL="$CPDB" pnpm db:deploy` still works.
 
 **Rolling back** the app is instant: Vercel → Deployments → the previous one →
 **Promote to Production**. Rolling back the *database* is not — Neon keeps a
@@ -677,12 +686,15 @@ pnpm lint
 pnpm exec tsc --noEmit
 pnpm build
 pnpm test:bootcamp
+pnpm test:deploy
 PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py worker/test_bootcamp.py -v
 BOOTCAMP_TEST_ORIGIN=http://127.0.0.1:3368 worker/.venv/bin/python scripts/bootcamp-smoke.py
 ```
 
 `pnpm test:bootcamp` needs Node 22.15 or later. It covers teams, permissions,
 scheduling, scoring, league points and the API against `DATABASE_URL`.
+`pnpm test:deploy` covers the Vercel build step, including a failed migration.
+It creates and drops its own databases on the server in `DATABASE_URL`.
 `worker/test_bootcamp.py` covers live polling, the weekly draw and Kattis
 submission rules.
 

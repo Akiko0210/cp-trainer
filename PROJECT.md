@@ -575,12 +575,14 @@ fix.
 > serving — it logs and carries on, `db.ts` falls back to localhost, and the only
 > tell is a health check failing in half a second while `/signin` renders fine.
 
-### 6.10 Nothing runs migrations for you
+### 6.10 Migrations belong to the deploy
 
-> **Prevented silent schema drift in production**, by documenting that no platform
-> step runs migrations and shipping `scripts/migrate.mjs` — which applies
-> `schema.sql` and pending migrations with the pg driver, because a deploy container
-> has no `psql`.
+> **Prevented silent schema drift in production**, by shipping `scripts/migrate.mjs`
+> — which applies `schema.sql` and pending migrations with the pg driver, because a
+> deploy container has no `psql` — and making it part of every production deploy.
+> While it was a manual step, a release went live against an unmigrated database:
+> the migration had been run on a different one, and every signed-in page failed.
+> A failed migration now fails the deploy, and previews never migrate.
 
 ### 6.11 A proxy that buffers SSE looks exactly like a broken feature
 

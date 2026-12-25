@@ -184,7 +184,7 @@ export default function SetClient({
                 </span>
                 <a
                   href={editorUrl(p.url)}
-                  className="min-w-0 flex-1 truncate text-sm hover:text-accent"
+                  className="min-w-0 grow basis-40 truncate text-sm hover:text-accent"
                 >
                   {p.title}
                 </a>

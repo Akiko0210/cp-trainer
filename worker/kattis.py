@@ -219,7 +219,7 @@ def handle(body):
             raise HTTPException(400, "Load a problem first.")
         # Serialize queue admission across workers. The lock is held only for this transaction.
         conn.execute("select pg_advisory_xact_lock(749302)")
-        if conn.execute("select from kattis_jobs where id=%s", (job,)).fetchone():
+        if conn.execute("select id from kattis_jobs where id=%s", (job,)).fetchone():
             raise HTTPException(409, "Submission already received. Check its status.")
         queue = conn.execute(
             """select count(*)>=60 as full, count(*) filter(where user_id=%s)>=3 as busy,
@@ -310,7 +310,7 @@ def process():
             where j.state='queued' order by j.created limit 1 for update of j skip locked""").fetchone()
         if not job:
             # Check abandoned leases promptly after a restart. Otherwise park.
-            if conn.execute("select from kattis_jobs where state='judging' limit 1").fetchone():
+            if conn.execute("select id from kattis_jobs where state='judging' limit 1").fetchone():
                 return None
             return False
         conn.execute(

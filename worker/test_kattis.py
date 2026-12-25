@@ -190,6 +190,12 @@ def main():
             self.assertEqual(request("status", job=job)["failed_test_case"], 3)
             job = str(uuid4())
             submit(job, "correct")
+            hold = "update kattis_jobs set state=%s,claimed=now() where id=%s"
+            with db.connect() as conn:
+                conn.execute(hold, ("judging", job))
+            self.assertIsNone(kattis.process(), "look again soon while a job is being judged")
+            with db.connect() as conn:
+                conn.execute(hold, ("queued", job))
             kattis.process()
             self.assertEqual(request("status", job=job)["verdict"], "Accepted")
             with db.connect() as conn:

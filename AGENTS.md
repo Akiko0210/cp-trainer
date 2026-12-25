@@ -84,6 +84,10 @@ runs `requestAnimationFrame`, so the inverse transform would never be released.
 serving; it logs and carries on. Don't treat "the site is up" as proof the
 environment is configured.
 
+Production builds on Vercel run the migrations (`scripts/vercel-build.mjs`), after
+the build and against `DATABASE_URL`. Never let a preview build do it: previews
+share that URL.
+
 **Docs are part of the change.** [README.md](README.md) explains what the app
 does and why the numbers mean anything; [DEPLOY.md](DEPLOY.md) is the runbook.
 If behaviour moves, move them in the same commit.

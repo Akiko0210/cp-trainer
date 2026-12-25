@@ -12,6 +12,8 @@
   given file shares one transaction: a migration that fails half way leaves
   nothing behind to reason about.
 
+  Production deploys on Vercel run this themselves (scripts/vercel-build.mjs).
+
   Usage:  DATABASE_URL=… node scripts/migrate.mjs
 */
 import { readFileSync, readdirSync, existsSync } from "node:fs";
@@ -38,22 +40,36 @@ console.log(`→ ${redacted}`);
 
 await client.connect();
 
-try {
-  console.log("· schema.sql");
-  await client.query("begin");
-  await client.query(readFileSync(join(root, "db/schema.sql"), "utf8"));
-  await client.query("commit");
-} catch (e) {
-  await client.query("rollback");
-  console.error("schema.sql failed:", e.message);
-  process.exit(1);
+/*
+  Two deploys can overlap, so every step takes one lock and looks at what has
+  been applied only once it holds it. Transaction-scoped, because a session lock
+  would outlive its session behind a pooler. The lock_timeout comes after: waiting
+  for another migration is fine, but queueing behind a busy table blocks every
+  query that arrives behind us.
+*/
+async function step(name, work) {
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext('cp-trainer:migrate'))");
+    await client.query("set local lock_timeout = '15s'");
+    await work();
+    await client.query("commit");
+  } catch (e) {
+    console.error(`${name} failed:`, e.message);
+    await client.query("rollback").catch(() => {});
+    process.exit(1);
+  }
 }
 
-await client.query(`
-  create table if not exists schema_migrations (
-    filename   text primary key,
-    applied_at timestamptz not null default now()
-  )`);
+await step("schema.sql", async () => {
+  console.log("· schema.sql");
+  await client.query(readFileSync(join(root, "db/schema.sql"), "utf8"));
+  await client.query(`
+    create table if not exists schema_migrations (
+      filename   text primary key,
+      applied_at timestamptz not null default now()
+    )`);
+});
 
 const dir = join(root, "db/migrations");
 const files = existsSync(dir)
@@ -61,25 +77,19 @@ const files = existsSync(dir)
   : [];
 
 for (const file of files) {
-  const { rowCount } = await client.query(
-    "select 1 from schema_migrations where filename = $1",
-    [file],
-  );
-  if (rowCount > 0) {
-    console.log(`· ${file} (already applied)`);
-    continue;
-  }
-  console.log(`· ${file}`);
-  try {
-    await client.query("begin");
+  await step(file, async () => {
+    const { rowCount } = await client.query(
+      "select 1 from schema_migrations where filename = $1",
+      [file],
+    );
+    if (rowCount > 0) {
+      console.log(`· ${file} (already applied)`);
+      return;
+    }
+    console.log(`· ${file}`);
     await client.query(readFileSync(join(dir, file), "utf8"));
     await client.query("insert into schema_migrations (filename) values ($1)", [file]);
-    await client.query("commit");
-  } catch (e) {
-    await client.query("rollback");
-    console.error(`${file} failed:`, e.message);
-    process.exit(1);
-  }
+  });
 }
 
 const { rows } = await client.query(

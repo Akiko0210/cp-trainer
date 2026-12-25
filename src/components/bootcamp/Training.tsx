@@ -52,9 +52,7 @@ export function Training({
     <>
       <div className={box}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-display text-lg font-semibold">
-            Training · {round.title}
-          </h3>
+          <h3 className="font-display text-lg font-semibold">Assignments</h3>
           {canAssign && (
             <button
               type="button"
@@ -73,10 +71,6 @@ export function Training({
             </button>
           )}
         </div>
-        <p className="mt-2 text-muted">
-          Publish a set of practice problems from this round and track
-          completion.
-        </p>
         {editing && (
           <form
             className="mt-4 space-y-3"
@@ -259,11 +253,8 @@ export function Training({
           </section>
         );
       })}
-      {!assignments.length && (
-        <p className="text-muted">
-          No assignments for this round. Organizers can assign problems once the
-          round starts.
-        </p>
+      {!editing && !assignments.length && (
+        <p className="text-muted">No assignments for this round.</p>
       )}
       {!!other.length && (
         <div className={box}>

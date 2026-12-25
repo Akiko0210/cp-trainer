@@ -631,6 +631,13 @@ GitHub OAuth application. Its callback must match the preview origin plus
    `Weekly draw failed` if a tag is exhausted. Seed more problems and restart
    the worker to retry the draw. Standalone web deployments without a running
    worker lack automatic weekly draws and live rounds.
+6. Check the round page at `/guild/rounds/<id>` with the corresponding guild
+   active. Reload `?view=insights` directly. Verify the ICPC curve ends at the
+   team's distinct in-round solve count and that a comparison leaves the
+   original line visible. For a marathon, check the three topic totals against
+   the standings. The overview at `/api/guild/bootcamp?guild=<guild-id>`
+   omits the problem, run and player details. Request those with `&round=<id>`.
+   This UI change only needs a web rebuild.
 
 **Private pilot limits.** Link ownership is organizer-confirmed. Use a
 trusted roster. Kattis source is encrypted until claim and cleared on claim

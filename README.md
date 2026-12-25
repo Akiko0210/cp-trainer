@@ -116,8 +116,8 @@ A member can join multiple guilds, and reusing an invite opens the existing
 membership. Clubs open on standings. Bootcamps open on team practice and keep
 individual standings under **Members**. Both have access to the arena.
 
-Use **Active guild** on the guild page to choose which roster, standings, and
-arena are shown. **Join or create a guild** opens the invite and creation forms.
+Use **All guilds** to switch guilds, join one or create one. Leaders and
+officers can reveal the code and copy the link with **Invite** at the top right.
 The header, dashboard and live stream follow the current selection:
 
 - **the header chip**, on every page — your rank, your crowns, live
@@ -125,7 +125,7 @@ The header, dashboard and live stream follow the current selection:
 - **the category page** — the guild's top ten *in that area* beside the header,
   with your own row pinned underneath at its real placement if you're below the
   ten, and how many points you are from the crown
-- **`/guild`** — the champions grid and the full boards
+- **`/guild`** — the active club standings or Bootcamp rounds
 
 ### ICPC Bootcamp
 
@@ -139,13 +139,21 @@ The header, dashboard and live stream follow the current selection:
    open to any member. For Codeforces, link each handle before registration
    and submit on Codeforces with that handle. For Kattis, open a problem from
    the round and submit in that editor. Only round-bound jobs score.
-3. Use the round selector for upcoming, live and past events. **League**
-   adds team points from finished events. Select an entrant on the round
-   leaderboard to inspect pacing, first-try solves, attempts by teammate,
-   topic comparisons, review priorities and upsolves. The six pace bars
-   divide the full contest into equal intervals. Submission counts omit
-   off-keyboard work such as design and testing.
-4. Under **Training**, organizers can use **Create assignment** and **Publish assignment** to assign any subset of an unlocked
+3. Open a round from **Rounds** to view its problems, standings, insights
+   and assignments. Marathon problems are grouped by topic. **Unsolved**
+   excludes later practice solves. **Retry** narrows that list to attempted
+   problems. Open a result to see the attempts for that problem.
+4. **Insights** starts with the registered team or individual. For spectators,
+   the leader is the starting point. Select a competitor to compare, then
+   select them again to remove the comparison. In ICPC and individual rounds
+   the graph tracks distinct accepted problems from 0:00 to 5:00. Sprints
+   use one hour, with first claims scored separately in the standings.
+   Drag over the plot or focus it and use the arrow keys to read both totals
+   at a given minute. A marathon shows topic totals and weekly placement.
+   Each problem counts once for the team, credited to its first solver.
+   Post-round practice never changes the graph or the league.
+5. Under **Assignments**, organizers can use **Create assignment** and
+   **Publish assignment** to assign any subset of an unlocked
    round to all entries, with a deadline through seven days after the finish.
    The checklist includes eligible solves already made during that round.
    **Manage** shows roster and sync status, role changes, seat removal and

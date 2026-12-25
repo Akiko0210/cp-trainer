@@ -52,8 +52,8 @@ export default function Nav({
       {/* On phones the row can't hold links *and* chips, and a row that
           overflows forces the whole page wider than the screen — so the links
           drop to their own edge-to-edge line and scroll sideways if squeezed. */}
-      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-2 px-4 sm:h-14 sm:flex-nowrap sm:gap-x-4 sm:px-6">
-        <Link href="/" className="flex h-12 items-center gap-2.5 rounded-md sm:h-auto">
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-2 px-4 min-[1140px]:h-14 min-[1140px]:flex-nowrap sm:gap-x-4 sm:px-6">
+        <Link href="/" className="flex h-12 items-center gap-2.5 rounded-md min-[1140px]:h-auto">
           <span
             aria-hidden
             className="num grid size-7 place-items-center rounded-[8px] bg-accent text-[11px] font-bold text-accent-ink"
@@ -66,7 +66,7 @@ export default function Nav({
         </Link>
 
         <nav
-          className="no-scrollbar order-last -mx-4 flex basis-full items-center gap-1 overflow-x-auto px-4 pb-2 sm:order-none sm:mx-0 sm:ml-6 sm:basis-auto sm:overflow-visible sm:p-0"
+          className="no-scrollbar order-last flex basis-full items-center justify-between overflow-x-auto pb-2 sm:justify-start sm:gap-1 min-[1140px]:order-none min-[1140px]:ml-6 min-[1140px]:basis-auto min-[1140px]:overflow-visible min-[1140px]:p-0"
           aria-label="Main"
         >
           {LINKS.map((l) => {
@@ -77,7 +77,7 @@ export default function Nav({
                 key={l.href}
                 href={l.href}
                 aria-current={active ? "page" : undefined}
-                className={`relative shrink-0 rounded-full px-3 py-1.5 text-sm transition-colors ${
+                className={`relative shrink-0 rounded-full px-0.5 py-2 text-xs transition-colors min-[350px]:px-1 sm:px-3 sm:py-1.5 sm:text-sm ${
                   active
                     ? "bg-accent-soft font-medium text-accent-dk"
                     : "text-muted hover:text-ink"

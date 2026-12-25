@@ -25,22 +25,24 @@ import { useSyncExternalStore } from "react";
 */
 
 /*
-  Three shapes, because the same instant needs different amounts of context:
+  Use dateTime for the round schedule, without seconds. Other shapes include
   `full` for a one-off fact (last sync), `daytime` for a list where each row
   stands alone (the contest card), `time` where a heading already said which
   day it is (the grouped contest board).
 */
-type Mode = "full" | "daytime" | "time";
+type Mode = "full" | "daytime" | "time" | "dateTime";
 
 const OPTIONS: Record<Mode, Intl.DateTimeFormatOptions> = {
   full: { dateStyle: "short", timeStyle: "medium" },
   daytime: { weekday: "short", hour: "numeric", minute: "2-digit" },
+  dateTime: { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" },
   time: { hour: "numeric", minute: "2-digit" },
 };
 
 const UTC_FALLBACK: Record<Mode, Intl.DateTimeFormat> = {
   full: new Intl.DateTimeFormat("en-US", { ...OPTIONS.full, timeZone: "UTC" }),
   daytime: new Intl.DateTimeFormat("en-US", { ...OPTIONS.daytime, timeZone: "UTC" }),
+  dateTime: new Intl.DateTimeFormat("en-US", { ...OPTIONS.dateTime, timeZone: "UTC" }),
   time: new Intl.DateTimeFormat("en-US", { ...OPTIONS.time, timeZone: "UTC" }),
 };
 

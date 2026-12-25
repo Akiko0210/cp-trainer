@@ -33,6 +33,12 @@ export default function GuildTabs({
 }) {
   const pathname = usePathname();
 
+  if (
+    bootcamp &&
+    (pathname === "/guild" || pathname.startsWith("/guild/rounds/"))
+  )
+    return null;
+
   const tabs: typeof TABS = bootcamp
     ? [
         { href: "/guild", label: "Bootcamp" },

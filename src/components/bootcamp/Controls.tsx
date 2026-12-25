@@ -1,12 +1,11 @@
 import { useState, useEffect } from "react";
 import type { CampData, Member, Round } from "@/lib/bootcamp";
 
-export const box =
-  "rounded-(--radius-card) border border-line bg-card p-4 sm:p-5";
+export const box = "rounded-xl border border-line bg-card p-4 sm:p-5";
 export const action =
-  "rounded-xl bg-accent px-4 py-2 text-sm font-medium text-accent-ink hover:brightness-110 disabled:opacity-50";
+  "rounded-lg bg-accent px-4 py-2 motion-safe:active:scale-[.98] text-sm font-medium text-accent-ink hover:brightness-110 disabled:opacity-50";
 export const quiet =
-  "rounded-xl border border-line px-3 py-2 text-sm font-medium hover:bg-card-2 disabled:opacity-50";
+  "rounded-lg border border-line px-3 py-2 text-sm font-medium hover:bg-card-2 disabled:opacity-50";
 export const field =
   "block w-full min-w-0 rounded-xl border border-line bg-page px-3 py-2 text-sm text-ink";
 export const label =

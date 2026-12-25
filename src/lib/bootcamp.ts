@@ -131,7 +131,8 @@ export async function getCamp(
         [guild, user],
       ),
     ]);
-  const selected = rounds.find((r) => r.id === round) ?? rounds[0];
+  // The guild overview needs scores only. Never fall back to a different round for a deep link.
+  const selected = rounds.find((r) => r.id === round);
   const [problems, runs, players] = selected
     ? await Promise.all([
         q<Problem>(
@@ -145,7 +146,7 @@ export async function getCamp(
         floor(extract(epoch from a.sent-r.starts)/60)::int minutes,a.sent>=r.ends upsolve
       from camp_attempts a join camp_rounds r on a.round_id=r.id
       join camp_players p on p.round_id=r.id and p.user_id=a.user_id
-      where r.id=$1 and r.guild_id=$2 and r.starts<=now()
+      where r.id=$1 and r.guild_id=$2 and r.starts<=now() and a.sent>=r.starts
       order by a.sent,a.external_id`,
           [selected.id, guild],
         ),

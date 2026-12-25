@@ -27,6 +27,7 @@ import type { StandingsEvent } from "@/lib/realtime";
 */
 
 type LiveState = {
+  guildId: number | null;
   live: boolean;
   /** Bumped (coalesced) whenever something in the guild moved. */
   version: number;
@@ -40,6 +41,7 @@ type LiveState = {
 };
 
 const Ctx = createContext<LiveState>({
+  guildId: null,
   live: false,
   version: 0,
   pulse: false,
@@ -49,6 +51,18 @@ const Ctx = createContext<LiveState>({
 
 export function useGuildLive(): LiveState {
   return useContext(Ctx);
+}
+
+function guildUrl(path: string, guildId: number | null) {
+  return guildId === null ? path : `${path}${path.includes("?") ? "&" : "?"}guild=${guildId}`;
+}
+
+export function useGuildFetch() {
+  const { guildId } = useGuildLive();
+  return useCallback(
+    (path: string, init?: RequestInit) => fetch(guildUrl(path, guildId), init),
+    [guildId],
+  );
 }
 
 /*
@@ -75,11 +89,10 @@ export function useLiveHold(active: boolean): void {
 }
 
 export default function GuildLive({
-  enabled,
+  guildId,
   children,
 }: {
-  /** False when the viewer has no guild — nothing to listen to. */
-  enabled: boolean;
+  guildId: number | null;
   children: React.ReactNode;
 }) {
   const [live, setLive] = useState(false);
@@ -97,7 +110,7 @@ export default function GuildLive({
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (guildId === null) return;
 
     let source: EventSource | null = null;
     let poll: ReturnType<typeof setInterval> | null = null;
@@ -141,7 +154,7 @@ export default function GuildLive({
       if (stopped || parked || poll) return;
       let url: string;
       try {
-        const res = await fetch("/api/guild/stream-token");
+        const res = await fetch(guildUrl("/api/guild/stream-token", guildId));
         if (!res.ok) throw new Error(String(res.status));
         ({ url } = (await res.json()) as { url: string });
       } catch {
@@ -290,11 +303,11 @@ export default function GuildLive({
       document.removeEventListener("visibilitychange", onVisibility);
       source?.close();
     };
-  }, [enabled]);
+  }, [guildId]);
 
   const value = useMemo(
-    () => ({ live, version, pulse, last, seq }),
-    [live, version, pulse, last, seq],
+    () => ({ guildId, live, version, pulse, last, seq }),
+    [guildId, live, version, pulse, last, seq],
   );
   return (
     <HoldCtx.Provider value={adjustHold}>

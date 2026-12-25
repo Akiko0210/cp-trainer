@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import {
   getGuildActivity,
-  getMyGuild,
+  getRequestGuild,
   getStandings,
   type Board,
 } from "@/lib/guild-queries";
@@ -12,15 +12,13 @@ export const dynamic = "force-dynamic";
 /*
   Fetched on load and re-fetched when the live stream says something moved.
 
-  There's no guild in the path: you're in exactly one, and it's read from your
-  session. That also means a member can't ask for another guild's board by
-  editing a URL — the question can't be phrased.
+  The requested guild is checked against the viewer's memberships.
 */
 export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
 
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) {
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
   }

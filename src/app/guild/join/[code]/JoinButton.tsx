@@ -1,27 +1,30 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export default function JoinButton({ code }: { code: string }) {
-  const router = useRouter();
+export default function JoinButton({ code, isMember }: { code: string; isMember: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function join() {
     setBusy(true);
     setError(null);
-    const res = await fetch("/api/guild", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
-    });
-    if (!res.ok) {
+    try {
+      const res = await fetch("/api/guild", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      if (res.ok) {
+        window.location.assign("/guild");
+        return;
+      }
       const body = await res.json().catch(() => null);
-      setBusy(false);
-      return setError(body?.error ?? "That didn't work.");
+      setError(body?.error ?? "That didn't work.");
+    } catch {
+      setError("Could not reach CP Trainer.");
     }
-    router.push("/guild");
+    setBusy(false);
   }
 
   return (
@@ -31,10 +34,10 @@ export default function JoinButton({ code }: { code: string }) {
         disabled={busy}
         className="mt-4 w-full rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-accent-ink hover:opacity-90 disabled:opacity-50"
       >
-        {busy ? "Joining…" : "Join guild"}
+        {busy ? "Opening…" : isMember ? "Open guild" : "Join guild"}
       </button>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-wa">
+        <p role="alert" className="mt-2 text-sm text-ink">
           {error}
         </p>
       )}

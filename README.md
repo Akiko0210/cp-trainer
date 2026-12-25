@@ -103,18 +103,17 @@ DEPLOY.md has the diagnosis and the verified Railway runbook.
   chosen, weak/stale topics (weighted by recent mistake concentration) pick
   the topic.
 
-## Guild: one club, and who holds what
+## Guilds
 
-A guild is your club — the first being SJSU Competitive Programming. One person
-founds it and shares an eight-character invite code (no ambiguous characters, so
-it survives being read off a whiteboard) or the link that wraps it.
+Create a **Club** or an **ICPC Bootcamp**, then share its eight-character invite
+code or invite link. Membership and role belong to the pair of guild and user.
+A member can join multiple guilds, and reusing an invite opens the existing
+membership. Both guild types use the same standings and arena during this
+release.
 
-**You belong to exactly one guild.** That constraint is the feature, not a
-restriction: because affiliation is single-valued it lives on `users.guild_id`,
-so "my guild" is never ambiguous and the standings can follow you around the app
-instead of sitting on a page you have to remember to open. They appear in four
-places, all fed by one stream and one champions store, so they can never
-disagree with each other:
+Use **Active guild** on the guild page to choose which roster, standings, and
+arena are shown. **Join or create a guild** opens the invite and creation forms.
+The header, dashboard and live stream follow the current selection:
 
 - **the header chip**, on every page — your rank, your crowns, live
 - **every category card** on the dashboard — who holds that area
@@ -137,7 +136,7 @@ narrowed to one area — the honest "Elo", unfarmable by grinding easy problems
 because the fit prices what you fail as well as what you clear), **Streak**, and
 **Solved · 30d**.
 
-**Everything is live.** Triggers on `submissions`, `topic_mastery`, `users`,
+**Everything is live.** Triggers on `guild_memberships`, `submissions`, `topic_mastery`, `users`,
 the arena tables and `notifications` `pg_notify` a `standings` channel with
 the guild in the payload; one LISTEN connection fans out to an SSE stream per
 viewer (filtered server-side by guild, so a member who joins while you're
@@ -154,8 +153,9 @@ instead of sliding and the badge holds still; in a background tab the FLIP is
 skipped entirely, since `requestAnimationFrame` never fires there and a
 half-finished FLIP would leave the list looking shuffled.
 
-Leaving hands the guild to its longest-standing remaining member, so a club is
-never left with a code nobody can rotate.
+Leaving removes that guild membership. When its leader leaves, an officer
+takes over first, otherwise the longest-standing member. The next person to
+join an empty guild through a valid invite becomes its leader.
 
 ### Auth
 
@@ -165,18 +165,43 @@ An invite link survives it: the target is carried through the OAuth round trip
 in a cookie, so someone who wasn't signed in lands back on the invite rather
 than on the dashboard.
 
-Register an app at [github.com/settings/developers](https://github.com/settings/developers)
-with callback `http://localhost:3000/api/auth/callback`, then:
+For local GitHub sign-in, register a development
+[GitHub OAuth App](https://github.com/settings/developers) with homepage
+`http://localhost:3000` and callback `http://localhost:3000/api/auth/callback`.
+Use the port you actually open in the browser. In this worktree's ignored
+`.env.local`, set:
 
-```sh
+```dotenv
+PUBLIC_ORIGIN=http://localhost:3000
+DATABASE_URL=postgresql://cp:cp@localhost:5488/cp_trainer
+DATABASE_URL_UNPOOLED=postgresql://cp:cp@localhost:5488/cp_trainer
 GITHUB_CLIENT_ID=...
 GITHUB_CLIENT_SECRET=...
 ```
 
-Until those exist, `next dev` offers **Continue as local user**, which signs
-you into the local account holding your mirrored history — so a solo install
-never needs an OAuth app. That route 404s in production or as soon as real
-credentials are set.
+If GitHub says the redirect URI is not associated with the app, open the
+settings for the OAuth app that issued this client ID. Register the exact
+callback for the local instance. GitHub lets you add the local callback
+alongside an existing callback, so you can keep the same client credentials.
+For the demo on port 3307, add `http://localhost:3307/api/auth/callback`.
+
+Start the worker with the same local database URLs. The worker reads its
+environment separately from Next.js. GitHub still verifies your identity and
+returns to the local callback. CP Trainer creates the user and session in the
+local database. Guilds start with the invite and membership data in that
+database. For a preview without development compilation, use the standalone
+build with the same local configuration:
+
+```sh
+pnpm build
+cp -R .next/static .next/standalone/.next/
+HOSTNAME=127.0.0.1 PORT=3000 node --env-file=.env.local .next/standalone/server.js
+```
+
+For a solo install bound to loopback, set `ENABLE_LOCAL_SIGNIN=1` and leave
+GitHub credentials unset to show **Continue as local user** in `next dev`.
+The button submits a form. Visiting a page or opening an invite skips that
+action, and guild membership still requires **Join guild**.
 
 Each member links their own Codeforces handle (one handle per member, enforced),
 and the worker syncs everyone on its schedule. A handle can be unlinked again
@@ -204,8 +229,8 @@ The guild is five tabs under one header: **Standings**, **Champions**,
 **Duels**, **Contests**, **Battle arena**. Standings takes the bare `/guild`
 URL — it is the question people open a guild to answer. They live in a route
 group, so the header and tabs wrap all five without adding a path segment, and
-the invite page (`/guild/join/[code]`) stays outside it — it is shown to people
-who are not in the guild yet, and guild chrome would be a lie there.
+invite previews (`/guild/join/[code]`) and guild management (`/guild/manage`)
+have their own pages.
 
 A challenge finds you wherever you are. Every duel transition — sent,
 accepted, declined, withdrawn, expired, finished — writes a row to a

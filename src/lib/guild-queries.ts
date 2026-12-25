@@ -1,37 +1,27 @@
+import { cookies } from "next/headers";
 import { cache } from "react";
+import type { PoolClient } from "pg";
 import { newInviteCode } from "./auth";
-import { one, q } from "./db";
+import { one, pool, q } from "./db";
+import type { GuildKind } from "./guild-kind";
 
-/*
-  Guilds.
-
-  One guild per person. That single constraint is what makes the feature worth
-  building: affiliation lives on the user row, so "my guild" is never ambiguous
-  and every page can show where you stand without first asking which group you
-  meant. Membership is `users.guild_id`; there is no join table.
-
-  The value people are ranked by is the calibrated ability from the Rasch fit
-  (users.ability_estimate, and topic_mastery.rating_estimate per area — see
-  worker/estimator.py), not a made-up point system. It is comparable to a
-  Codeforces rating and can't be farmed by grinding easy problems, because the
-  fit prices what you fail as well as what you clear. A guild leaderboard is
-  only interesting if the number means something.
-*/
+export const ACTIVE_GUILD_COOKIE = "cp_active_guild";
+export type GuildRole = "leader" | "officer" | "member";
 
 export type Guild = {
   id: number;
   slug: string;
   name: string;
   tagline: string | null;
+  kind: GuildKind;
   invite_code: string;
   created_by: number | null;
   member_count: number;
   linked_count: number;
-  // the viewer's role, null if they're not in this guild
-  my_role: string | null;
+  my_role: GuildRole | null;
 };
 
-export type GuildRole = "leader" | "officer" | "member";
+export type GuildMembership = Pick<Guild, "id" | "name" | "kind" | "my_role">;
 
 function slugify(name: string): string {
   return name
@@ -41,44 +31,58 @@ function slugify(name: string): string {
     .slice(0, 48);
 }
 
-/*
-  $1 is always the viewer. Every parameter has to appear in the text — a
-  placeholder the query never mentions makes Postgres give up on inferring its
-  type ("could not determine data type of parameter $1") rather than ignore it.
-*/
-const guildSelect = (where: string) => `
+// LEFT JOIN lets an invite page describe a guild before the viewer joins it.
+const guildSelect = `
   select g.*,
-         (select count(*) from users m where m.guild_id = g.id)::int as member_count,
-         (select count(*) from users m
-           where m.guild_id = g.id and m.cf_handle is not null)::int as linked_count,
-         (select guild_role from users me where me.id = $1 and me.guild_id = g.id)
-           as my_role
-  from guilds g where ${where}`;
+         (select count(*) from guild_memberships m where m.guild_id = g.id)::int as member_count,
+         (select count(*) from guild_memberships m join users u on u.id = m.user_id
+           where m.guild_id = g.id and u.cf_handle is not null)::int as linked_count,
+         me.role as my_role
+  from guilds g
+  left join guild_memberships me on me.guild_id = g.id and me.user_id = $1`;
 
-/**
- * The viewer's guild, or null if they haven't joined one.
- *
- * Memoised per request: the root layout, the guild hub layout and the page
- * inside it all ask, and against a hosted Postgres each repeat is a network
- * round trip for an answer that cannot change mid-render.
- */
-export const getMyGuild = cache(
-  async (userId: number): Promise<Guild | null> =>
-    one<Guild>(
-      guildSelect("g.id = (select guild_id from users where id = $1)"),
-      [userId],
-    ),
-);
+export function guildIdFrom(value: unknown): number | null {
+  if (typeof value !== "number" && (typeof value !== "string" || !/^\d+$/.test(value))) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
 
-/** Used by the invite-link page: show what you're about to join. */
-export async function getGuildByCode(
-  code: string,
-  userId: number,
-): Promise<Guild | null> {
-  return one<Guild>(guildSelect("upper(g.invite_code) = upper($2)"), [
-    userId,
-    code.trim(),
-  ]);
+/** A browser preference chooses the active guild. The membership row authorizes it. */
+export const getMyGuild = cache(async (userId: number): Promise<Guild | null> => {
+  const preferred = guildIdFrom((await cookies()).get(ACTIVE_GUILD_COOKIE)?.value);
+  return one<Guild>(
+    `${guildSelect} where me.user_id is not null
+      order by (g.id = $2) desc nulls last, me.joined_at, g.id limit 1`,
+    [userId, preferred],
+  );
+});
+
+export function getGuildMembership(userId: number, guildId: number): Promise<Guild | null> {
+  return one<Guild>(
+    `${guildSelect} where me.user_id is not null and g.id = $2`,
+    [userId, guildId],
+  );
+}
+
+/** Explicit scope keeps a request from an older tab in the guild it was showing. */
+export function getRequestGuild(userId: number, req: Request): Promise<Guild | null> {
+  const requested = new URL(req.url).searchParams.get("guild");
+  if (requested === null) return getMyGuild(userId);
+  const id = guildIdFrom(requested);
+  return id === null ? Promise.resolve(null) : getGuildMembership(userId, id);
+}
+
+export function listMyGuilds(userId: number): Promise<GuildMembership[]> {
+  return q<GuildMembership>(
+    `select g.id, g.name, g.kind, m.role as my_role
+       from guild_memberships m join guilds g on g.id = m.guild_id
+      where m.user_id = $1 order by lower(g.name), g.id`,
+    [userId],
+  );
+}
+
+export function getGuildByCode(code: string, userId: number): Promise<Guild | null> {
+  return one<Guild>(`${guildSelect} where upper(g.invite_code) = $2 order by g.id limit 1`, [userId, code.trim().toUpperCase()]);
 }
 
 export type GuildError = { error: string };
@@ -86,104 +90,92 @@ export type GuildError = { error: string };
 export async function createGuild(
   userId: number,
   name: string,
+  kind: GuildKind,
   tagline?: string,
 ): Promise<Guild | GuildError> {
-  const current = await getMyGuild(userId);
-  if (current) {
-    // Enforced here as well as in the UI: silently moving someone out of a
-    // guild they lead is not something a "Create" button should be able to do.
-    return { error: `You're already in ${current.name}. Leave it first.` };
-  }
   const base = slugify(name) || "guild";
-  // Slugs are user-visible, so keep them readable and only disambiguate on a
-  // real collision.
-  let slug = base;
-  for (let n = 2; await one("select 1 from guilds where slug = $1", [slug]); n++) {
-    slug = `${base}-${n}`;
-  }
-  const created = await one<{ id: number }>(
-    `insert into guilds (slug, name, tagline, invite_code, created_by)
-     values ($1, $2, $3, $4, $5) returning id`,
-    [slug, name.trim(), tagline?.trim() || null, newInviteCode(), userId],
-  );
-  await q(
-    `update users set guild_id = $1, guild_role = 'leader', guild_joined_at = now()
-     where id = $2`,
-    [created!.id, userId],
-  );
-  return (await getMyGuild(userId))!;
-}
-
-export async function joinByCode(
-  userId: number,
-  code: string,
-): Promise<Guild | GuildError> {
-  const current = await getMyGuild(userId);
-  if (current) {
-    return { error: `You're already in ${current.name}. Leave it first.` };
-  }
-  const guild = await one<{ id: number }>(
-    "select id from guilds where upper(invite_code) = upper($1)",
-    [code.trim()],
-  );
-  if (!guild) {
-    return {
-      error: "No guild has that code. Check it with whoever invited you.",
-    };
-  }
-  await q(
-    `update users set guild_id = $1, guild_role = 'member', guild_joined_at = now()
-     where id = $2`,
-    [guild.id, userId],
-  );
-  return (await getMyGuild(userId))!;
-}
-
-/**
- * Leave. A departing leader hands the guild to its longest-standing remaining
- * member — otherwise the last person out leaves a guild nobody can administer,
- * with a leaked invite code nobody can rotate.
- */
-export async function leaveGuild(userId: number): Promise<void> {
-  const me = await one<{ guild_id: number | null; guild_role: string | null }>(
-    "select guild_id, guild_role from users where id = $1",
-    [userId],
-  );
-  if (!me?.guild_id) return;
-
-  if (me.guild_role === "leader") {
-    const heir = await one<{ id: number }>(
-      `select id from users
-        where guild_id = $1 and id <> $2
-        order by case guild_role when 'officer' then 0 else 1 end,
-                 guild_joined_at, id
-        limit 1`,
-      [me.guild_id, userId],
+  // Retry an invite or slug collision using the database's uniqueness check.
+  for (let suffix = 1; suffix <= 10; suffix++) {
+    const slug = suffix === 1 ? base : `${base}-${suffix}`;
+    const member = await one<{ guild_id: number }>(
+      `with created as (
+         insert into guilds (slug, name, tagline, invite_code, created_by, kind)
+         values ($1, $2, $3, $4, $5, $6) on conflict do nothing returning id
+       )
+       insert into guild_memberships (guild_id, user_id, role)
+       select id, $5, 'leader' from created returning guild_id`,
+      [slug, name, tagline || null, newInviteCode(), userId, kind],
     );
-    if (heir) {
-      await q("update users set guild_role = 'leader' where id = $1", [heir.id]);
-    }
+    if (member) return (await getGuildMembership(userId, member.guild_id))!;
   }
-  await q(
-    `update users set guild_id = null, guild_role = null, guild_joined_at = null
-     where id = $1`,
-    [userId],
-  );
+  return { error: "Try a different guild name." };
 }
 
-export async function rotateInviteCode(
-  guildId: number,
-  userId: number,
-): Promise<string | null> {
-  const allowed = await one(
-    `select 1 from users
-      where id = $1 and guild_id = $2 and guild_role in ('leader', 'officer')`,
-    [userId, guildId],
-  );
-  if (!allowed) return null;
+async function changeMembership<T>(change: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const result = await change(client);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function joinByCode(userId: number, code: string): Promise<Guild | GuildError> {
+  const id = await changeMembership(async (client) => {
+    // Serialize joins and departures for a guild, including when it is empty.
+    const { rows: [guild] } = await client.query<{ id: number }>(
+      "select id from guilds where upper(invite_code) = $1 order by id limit 1 for update",
+      [code.trim().toUpperCase()],
+    );
+    if (!guild) return null;
+    await client.query(
+      `insert into guild_memberships (guild_id, user_id, role)
+       select $1, $2, case when exists (
+         select 1 from guild_memberships where guild_id = $1
+       ) then 'member' else 'leader' end
+       on conflict (guild_id, user_id) do nothing`,
+      [guild.id, userId],
+    );
+    return guild.id;
+  });
+  return (id === null ? null : await getGuildMembership(userId, id)) ??
+    { error: "No guild has that invite code." };
+}
+
+export async function leaveGuild(userId: number, guildId: number): Promise<void> {
+  await changeMembership(async (client) => {
+    await client.query("select id from guilds where id = $1 for update", [guildId]);
+    const { rows: [member] } = await client.query<{ role: GuildRole }>(
+      "delete from guild_memberships where guild_id = $1 and user_id = $2 returning role",
+      [guildId, userId],
+    );
+    if (member?.role === "leader") {
+      await client.query(
+        `update guild_memberships set role = 'leader'
+         where guild_id = $1 and user_id = (
+           select user_id from guild_memberships where guild_id = $1
+           order by case role when 'officer' then 0 else 1 end, joined_at, user_id
+           limit 1
+         )`,
+        [guildId],
+      );
+    }
+  });
+}
+
+export async function rotateInviteCode(guildId: number, userId: number): Promise<string | null> {
   const row = await one<{ invite_code: string }>(
-    "update guilds set invite_code = $2 where id = $1 returning invite_code",
-    [guildId, newInviteCode()],
+    `update guilds set invite_code = $3 where id = $1 and exists (
+       select 1 from guild_memberships where guild_id = $1 and user_id = $2
+         and role in ('leader', 'officer')
+     ) returning invite_code`,
+    [guildId, userId, newInviteCode()],
   );
   return row?.invite_code ?? null;
 }
@@ -252,8 +244,8 @@ const ACTIVITY_CTES = `
              ) as rn
       from topic_mastery tm
       join topics t on t.id = tm.topic_id
-      join users u on u.id = tm.user_id
-      where t.division = 'Category' and u.guild_id = $1
+      join guild_memberships m on m.user_id = tm.user_id and m.guild_id = $1
+      where t.division = 'Category'
         and tm.rating_estimate is not null
     ) r where rn = 1 group by user_id
   )`;
@@ -283,7 +275,7 @@ export async function getStandings(
   return q<Standing>(
     `with ${ACTIVITY_CTES}
      select u.id as user_id, u.display_name, u.github_login, u.avatar_url,
-            u.cf_handle, u.cf_rating, u.guild_role as role,
+            u.cf_handle, u.cf_rating, m.role,
             ${value} as value,
             coalesce(recent.solved_30d, 0) as solved_30d,
             coalesce(st.current, 0)::int as streak,
@@ -291,7 +283,8 @@ export async function getStandings(
             ${categorySlug ? "tm.trend" : "null::int"} as trend,
             coalesce(crown.crowns, 0) as crowns,
             (u.cf_handle is not null) as linked
-     from users u
+     from guild_memberships m
+     join users u on u.id = m.user_id
      left join recent on recent.user_id = u.id
      left join st on st.user_id = u.id
      left join crown on crown.user_id = u.id
@@ -301,7 +294,7 @@ export async function getStandings(
             left join topic_mastery tm on tm.topic_id = t.id and tm.user_id = u.id`
          : ""
      }
-     where u.guild_id = $1
+     where m.guild_id = $1
      order by (u.cf_handle is null), ${value} desc nulls last, u.id`,
     categorySlug ? [guildId, categorySlug] : [guildId],
   );
@@ -353,10 +346,11 @@ export async function getChampions(
                 partition by t.id order by tm.rating_estimate desc nulls last, u.id
               )::int as rank,
               count(*) over (partition by t.id)::int as contenders
-       from users u
+       from guild_memberships m
+       join users u on u.id = m.user_id
        join topic_mastery tm on tm.user_id = u.id
        join topics t on t.id = tm.topic_id
-       where u.guild_id = $1 and t.division = 'Category'
+       where m.guild_id = $1 and t.division = 'Category'
          and tm.rating_estimate is not null
      )
      -- The viewer's own row comes back even when they're nowhere near the
@@ -399,9 +393,10 @@ export async function getGuildActivity(
     `select u.id as user_id, u.display_name, u.avatar_url,
             p.title, p.url, p.rating, s.submitted_at
      from submissions s
+     join guild_memberships m on m.user_id = s.user_id and m.guild_id = $1
      join users u on u.id = s.user_id
      left join problem_catalog p on p.id = s.problem_id
-     where u.guild_id = $1 and s.verdict = 'OK'
+     where s.verdict = 'OK'
      order by s.submitted_at desc
      limit $2`,
     [guildId, limit],
@@ -428,9 +423,10 @@ export async function getMyStanding(
     crowns: number;
   }>(
     `with ranked as (
-       select id,
-              rank() over (order by ability_estimate desc nulls last)::int as rank
-       from users where guild_id = $1
+       select u.id,
+              rank() over (order by u.ability_estimate desc nulls last)::int as rank
+       from guild_memberships m join users u on u.id = m.user_id
+       where m.guild_id = $1
      ),
      crown as (
        select count(*)::int as crowns from (
@@ -440,8 +436,8 @@ export async function getMyStanding(
                 ) as rn
          from topic_mastery tm
          join topics t on t.id = tm.topic_id
-         join users u on u.id = tm.user_id
-         where t.division = 'Category' and u.guild_id = $1
+         join guild_memberships m on m.user_id = tm.user_id and m.guild_id = $1
+         where t.division = 'Category'
            and tm.rating_estimate is not null
        ) r where rn = 1 and user_id = $2
      )

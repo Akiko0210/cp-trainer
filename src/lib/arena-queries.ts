@@ -220,7 +220,8 @@ export async function createDuel(
     return { error: "You can't duel yourself. Codeforces exists for that." };
   }
   const opponent = await one<{ cf_handle: string | null }>(
-    "select cf_handle from users where id = $1 and guild_id = $2",
+    `select u.cf_handle from guild_memberships m join users u on u.id = m.user_id
+     where m.user_id = $1 and m.guild_id = $2`,
     [opponentId, guildId],
   );
   if (!opponent) return { error: "They're not in your guild." };

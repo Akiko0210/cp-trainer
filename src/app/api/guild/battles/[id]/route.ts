@@ -12,7 +12,7 @@ import {
   unqueueBattle,
 } from "@/lib/battle-queries";
 import { workerConfigured } from "@/lib/env";
-import { getMyGuild } from "@/lib/guild-queries";
+import { getRequestGuild } from "@/lib/guild-queries";
 import { workerPost } from "@/lib/worker";
 
 export const dynamic = "force-dynamic";
@@ -26,12 +26,12 @@ export const dynamic = "force-dynamic";
   grants nothing by itself.
 */
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) {
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
   }
@@ -53,7 +53,7 @@ export async function POST(
 ) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) {
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
   }

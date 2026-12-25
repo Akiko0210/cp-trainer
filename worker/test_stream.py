@@ -5,7 +5,7 @@
 Needs a reachable Postgres (the docker-compose one is fine) because the thing
 most worth testing is the real path: a pg_notify on one connection arriving
 through the broadcaster's LISTEN and coming out of the SSE generator, filtered
-to the right guild. No tables are touched — NOTIFY needs no schema.
+to the right guild. Run on a scratch database with the app schema applied.
 
 What it guards, in order of expense:
   * **Filtering.** A stream must never carry another guild's events. This is
@@ -20,9 +20,11 @@ What it guards, in order of expense:
 """
 
 import asyncio
+import json
 import os
 import sys
 import time
+from uuid import uuid4
 
 import httpx
 
@@ -122,6 +124,32 @@ async def test_stream() -> None:
     import uvicorn
 
     import app as worker_app  # imported here so env is settled first
+    import db
+
+    marker = uuid4().hex
+    with db.connect() as conn:
+        guild_id = conn.execute(
+            "insert into guilds (slug, name, invite_code) values (%s, 'Stream test', %s) returning id",
+            (f"stream-test-{marker}", marker),
+        ).fetchone()["id"]
+        user_id = conn.execute("insert into users (display_name) values ('Stream test') returning id").fetchone()["id"]
+        conn.execute(
+            "insert into guild_memberships (guild_id, user_id, role) values (%s, %s, 'leader')",
+            (guild_id, user_id),
+        )
+
+    def fire(*events: dict) -> None:
+        with db.connect() as conn:
+            for event in events:
+                conn.execute("select pg_notify('standings', %s)", (json.dumps(event),))
+
+    def fire_addressed() -> None:
+        fire(
+            {"type": "inbox", "guild_id": guild_id, "recipient_id": user_id + 1, "id": 50},
+            {"type": "inbox", "guild_id": guild_id, "recipient_id": user_id, "id": 51},
+            {"type": "solve", "guild_id": guild_id, "user_id": 5},
+        )
+
 
     # A real socket, not httpx's ASGITransport: that transport buffers until
     # the app completes, and an SSE response never completes — the suite's
@@ -145,56 +173,22 @@ async def test_stream() -> None:
         check("garbage token -> 401", r.status_code, 401)
 
         print("\ndelivery and filtering")
-        tok = mint_stream_token(secret, guild_id=1, user_id=1, ttl_s=60)
+        tok = mint_stream_token(secret, guild_id=guild_id, user_id=user_id, ttl_s=60)
         async with client.stream("GET", f"/stream?token={tok}") as resp:
             check("stream opens", resp.status_code, 200)
             lines = resp.aiter_lines()
             (ready,) = await read_events(lines, 1)
             check("first frame is ready", ready["event"], "ready")
 
-            # Real path: NOTIFY on a separate connection, through the
-            # broadcaster's LISTEN, out of the generator. One event for our
-            # guild, one for another — only ours may arrive, and arrival
-            # order proves the filter dropped the other rather than lagging.
-            import db
-
-            def fire() -> None:
-                with db.connect() as conn, conn.cursor() as cur:
-                    cur.execute(
-                        "select pg_notify('standings',"
-                        " '{\"type\":\"solve\",\"guild_id\":2,\"user_id\":9}')"
-                    )
-                    cur.execute(
-                        "select pg_notify('standings',"
-                        " '{\"type\":\"solve\",\"guild_id\":1,\"user_id\":4}')"
-                    )
-                    conn.commit()
-
-            await asyncio.to_thread(fire)
+            await asyncio.to_thread(
+                fire,
+                {"type": "solve", "guild_id": guild_id + 1, "user_id": 9},
+                {"type": "solve", "guild_id": guild_id, "user_id": 4},
+            )
             (ev,) = await read_events(lines, 1)
             check("event arrives", ev["event"], "standings")
             check_true("it is ours, not guild 2's", '"user_id": 4' in ev["data"]
                        or '"user_id":4' in ev["data"])
-
-            # Addressed events (the inbox, 007): same guild, but one carries
-            # recipient_id 2 and we are user 1. Only the one addressed to us
-            # may arrive, and it arrives first — the other was dropped, not
-            # delayed.
-            def fire_addressed() -> None:
-                with db.connect() as conn, conn.cursor() as cur:
-                    cur.execute(
-                        "select pg_notify('standings',"
-                        " '{\"type\":\"inbox\",\"guild_id\":1,\"recipient_id\":2,\"id\":50}')"
-                    )
-                    cur.execute(
-                        "select pg_notify('standings',"
-                        " '{\"type\":\"inbox\",\"guild_id\":1,\"recipient_id\":1,\"id\":51}')"
-                    )
-                    cur.execute(
-                        "select pg_notify('standings',"
-                        " '{\"type\":\"solve\",\"guild_id\":1,\"user_id\":5}')"
-                    )
-                    conn.commit()
 
             await asyncio.to_thread(fire_addressed)
             mine, broad = await read_events(lines, 2)
@@ -203,11 +197,21 @@ async def test_stream() -> None:
             check_true("the one for user 2 never did; guild-wide still does",
                        '"user_id": 5' in broad["data"] or '"user_id":5' in broad["data"])
 
+            with db.connect() as conn:
+                conn.execute(
+                    "delete from guild_memberships where guild_id = %s and user_id = %s",
+                    (guild_id, user_id),
+                )
+            check("leaving closes the active stream", await read_events(lines, 1), [])
+
+        response = await client.get(f"/stream?token={tok}")
+        check("a departed member cannot reconnect", response.status_code, 403)
+
         print("\naddressed events need a user claim")
         # A token with no `u` gets guild-wide events and NO addressed ones —
         # "nobody in particular" must never mean "everybody".
         import json as _json
-        payload = broadcast._b64url(_json.dumps({"g": 1, "exp": int(time.time()) + 60}).encode())
+        payload = broadcast._b64url(_json.dumps({"g": guild_id, "exp": int(time.time()) + 60}).encode())
         import hmac as _hmac
         sig = broadcast._b64url(_hmac.new(secret.encode(), payload.encode(), "sha256").digest())
         anon = f"{payload}.{sig}"
@@ -237,6 +241,9 @@ async def test_stream() -> None:
 
     server.should_exit = True
     await server_task
+    with db.connect() as conn:
+        conn.execute("delete from guilds where id = %s", (guild_id,))
+        conn.execute("delete from users where id = %s", (user_id,))
 
 
 async def main() -> int:

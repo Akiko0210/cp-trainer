@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useGuildLive } from "./GuildLive";
+import { useGuildFetch, useGuildLive } from "./GuildLive";
 import { Avatar, Crown } from "./guild-ui";
 import type { Standing } from "@/lib/guild-queries";
 
@@ -22,6 +22,7 @@ export default function GuildMiniBoard({
   guildName: string;
   initial: Standing[];
 }) {
+  const guildFetch = useGuildFetch();
   const { version, live } = useGuildLive();
   const [rows, setRows] = useState(initial);
 
@@ -29,7 +30,7 @@ export default function GuildMiniBoard({
     if (version === 0) return;
     let cancelled = false;
     void (async () => {
-      const res = await fetch("/api/guild/standings?board=elo");
+      const res = await guildFetch("/api/guild/standings?board=elo");
       if (!res.ok || cancelled) return;
       const body = (await res.json()) as { standings: Standing[] };
       if (!cancelled) setRows(body.standings);
@@ -37,7 +38,7 @@ export default function GuildMiniBoard({
     return () => {
       cancelled = true;
     };
-  }, [version]);
+  }, [version, guildFetch]);
 
   const myIndex = rows.findIndex((s) => s.user_id === meId);
   const top = rows.slice(0, 3);

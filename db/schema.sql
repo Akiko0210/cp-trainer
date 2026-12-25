@@ -247,11 +247,6 @@ alter table users add column if not exists github_login     text;
 alter table users add column if not exists avatar_url       text;
 alter table users add column if not exists email            text;
 alter table users add column if not exists last_seen_at     timestamptz;
--- Exactly one guild per person, so affiliation lives on the user row. That is
--- what lets the guild appear on every page without asking which group is meant.
-alter table users add column if not exists guild_id         bigint;
-alter table users add column if not exists guild_role       text;
-alter table users add column if not exists guild_joined_at  timestamptz;
 
 -- Plain (not partial) unique index: Postgres already allows many NULLs in a
 -- unique index, and a PARTIAL index can't be inferred by
@@ -280,20 +275,17 @@ create table if not exists guilds (
   created_at  timestamptz not null default now()
 );
 
-do $$
-begin
-  if not exists (select 1 from pg_constraint where conname = 'users_guild_id_fkey') then
-    -- Deleting a guild empties it rather than deleting its people.
-    alter table users add constraint users_guild_id_fkey
-      foreign key (guild_id) references guilds(id) on delete set null;
-  end if;
-  if not exists (select 1 from pg_constraint where conname = 'users_guild_role_check') then
-    alter table users add constraint users_guild_role_check
-      check (guild_role is null or guild_role in ('leader', 'officer', 'member'));
-  end if;
-end $$;
+alter table guilds add column if not exists kind text not null default 'club'
+  check (kind in ('club', 'icpc_bootcamp'));
 
-create index if not exists users_guild on users (guild_id);
+create table if not exists guild_memberships (
+  guild_id  bigint not null references guilds(id) on delete cascade,
+  user_id   bigint not null references users(id) on delete cascade,
+  role      text not null default 'member' check (role in ('leader', 'officer', 'member')),
+  joined_at timestamptz not null default now(),
+  primary key (guild_id, user_id)
+);
+create index if not exists guild_memberships_user on guild_memberships (user_id, joined_at);
 
 -- --- real-time --------------------------------------------------------------
 -- Writers NOTIFY; a single LISTEN connection fans out to every open SSE
@@ -304,15 +296,12 @@ create index if not exists users_guild on users (guild_id);
 -- Payloads name the guild so a stream can filter by it. No guild, no traffic.
 
 create or replace function notify_standings_change() returns trigger as $$
-declare
-  gid bigint;
 begin
-  select guild_id into gid from users where id = new.user_id;
-  if gid is null then return new; end if;
   perform pg_notify('standings', json_build_object(
-    'type', 'mastery', 'guild_id', gid, 'user_id', new.user_id,
+    'type', 'mastery', 'guild_id', m.guild_id, 'user_id', new.user_id,
     'topic_id', new.topic_id, 'score', new.score, 'estimate', new.rating_estimate
-  )::text);
+  )::text)
+  from guild_memberships m where m.user_id = new.user_id;
   return new;
 end;
 $$ language plpgsql;
@@ -323,16 +312,13 @@ create trigger topic_mastery_notify
   for each row execute function notify_standings_change();
 
 create or replace function notify_solve() returns trigger as $$
-declare
-  gid bigint;
 begin
-  if new.verdict <> 'OK' then return new; end if;
-  select guild_id into gid from users where id = new.user_id;
-  if gid is null then return new; end if;
+  if new.verdict is distinct from 'OK' then return new; end if;
   perform pg_notify('standings', json_build_object(
-    'type', 'solve', 'guild_id', gid, 'user_id', new.user_id,
+    'type', 'solve', 'guild_id', m.guild_id, 'user_id', new.user_id,
     'problem_id', new.problem_id
-  )::text);
+  )::text)
+  from guild_memberships m where m.user_id = new.user_id;
   return new;
 end;
 $$ language plpgsql;
@@ -491,33 +477,63 @@ create trigger guild_contest_players_notify
 
 create or replace function notify_roster_change() returns trigger as $$
 begin
-  if new.guild_id is not null then
-    perform pg_notify('standings', json_build_object(
-      'type', 'roster', 'guild_id', new.guild_id, 'user_id', new.id
-    )::text);
-  end if;
-  -- Someone leaving has to reach the guild they left, which is no longer on
-  -- their row — hence the second notify.
-  if tg_op = 'UPDATE'
-     and old.guild_id is not null
-     and old.guild_id is distinct from new.guild_id then
-    perform pg_notify('standings', json_build_object(
-      'type', 'roster', 'guild_id', old.guild_id, 'user_id', new.id
-    )::text);
-  end if;
+  perform pg_notify('standings', json_build_object(
+    'type', 'roster', 'guild_id', m.guild_id, 'user_id', new.id
+  )::text)
+  from guild_memberships m where m.user_id = new.id;
   return new;
 end;
 $$ language plpgsql;
 
 drop trigger if exists users_guild_notify on users;
--- Narrow WHEN clause: users rows are also touched by every sign-in
--- (last_seen_at), and that must not wake up every open leaderboard.
 create trigger users_guild_notify
-  after update on users
+  after update of ability_estimate, cf_handle on users
   for each row
-  when (old.guild_id is distinct from new.guild_id
-        or old.ability_estimate is distinct from new.ability_estimate)
+  when (old.ability_estimate is distinct from new.ability_estimate
+        or old.cf_handle is distinct from new.cf_handle)
   execute function notify_roster_change();
+
+create or replace function notify_guild_membership_change() returns trigger as $$
+begin
+  if tg_op = 'DELETE' then
+    perform pg_notify('standings', json_build_object(
+      'type', 'membership_revoked', 'guild_id', old.guild_id,
+      'recipient_id', old.user_id
+    )::text);
+  end if;
+  perform pg_notify('standings', json_build_object(
+    'type', 'roster', 'guild_id', coalesce(new.guild_id, old.guild_id),
+    'user_id', coalesce(new.user_id, old.user_id)
+  )::text);
+  return null;
+end;
+$$ language plpgsql;
+
+drop trigger if exists guild_membership_notify on guild_memberships;
+create trigger guild_membership_notify
+  after insert or update of role or delete on guild_memberships
+  for each row execute function notify_guild_membership_change();
+
+-- The legacy columns exist on upgraded databases. Moving the rows and
+-- retiring those columns in the same transaction makes the migration replayable.
+do $$
+begin
+  if exists (
+    select 1 from pg_attribute
+    where attrelid = 'users'::regclass and attname = 'guild_id' and not attisdropped
+  ) then
+    insert into guild_memberships (guild_id, user_id, role, joined_at)
+    select guild_id, id, coalesce(guild_role, 'member'), coalesce(guild_joined_at, now())
+    from users where guild_id is not null
+    on conflict (guild_id, user_id) do nothing;
+
+    alter table users
+      drop column guild_id,
+      drop column guild_role,
+      drop column guild_joined_at;
+  end if;
+end;
+$$;
 
 -- ============================================================================
 -- Bullet duels and the battle arena (db/migrations/006_battles.sql).

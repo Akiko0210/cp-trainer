@@ -1,25 +1,16 @@
 import { NextResponse } from "next/server";
-import { createSession, oauthConfigured, safeNext } from "@/lib/auth";
+import { createSession, localSignInEnabled, safeNext } from "@/lib/auth";
 import { one } from "@/lib/db";
-
-/*
-  Local development sign-in.
-
-  Auth is required now that an install can be shared, but requiring a GitHub
-  OAuth app just to open your own trainer on localhost would be a bad trade —
-  so when OAuth is NOT configured and we're running `next dev`, this signs you
-  in as the local account.
-
-  Both guards matter. In production, or as soon as real OAuth credentials
-  exist, this route 404s and the only way in is GitHub.
-*/
-function available(): boolean {
-  return process.env.NODE_ENV === "development" && !oauthConfigured();
-}
+import { originOf } from "@/lib/http";
 
 export async function POST(req: Request) {
-  if (!available()) {
+  if (!localSignInEnabled()) {
     return new NextResponse("Not found", { status: 404 });
+  }
+
+  const origin = originOf(req);
+  if (req.headers.get("Origin") !== origin) {
+    return new NextResponse("Forbidden", { status: 403 });
   }
 
   // Prefer the pre-existing local account so the mirrored Codeforces history
@@ -33,13 +24,11 @@ export async function POST(req: Request) {
     );
   }
 
-  await createSession(user!.id, req.headers.get("user-agent") ?? undefined);
   const url = new URL(req.url);
-  return NextResponse.redirect(
-    new URL(safeNext(url.searchParams.get("next")), url.origin),
+  const response = NextResponse.redirect(
+    new URL(safeNext(url.searchParams.get("next")), origin),
+    303,
   );
-}
-
-export async function GET(req: Request) {
-  return POST(req);
+  await createSession(response, user!.id, req.headers.get("user-agent") ?? undefined);
+  return response;
 }

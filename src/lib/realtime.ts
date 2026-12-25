@@ -34,6 +34,7 @@ export type StandingsEvent =
     }
   | { type: "solve"; guild_id: number; user_id: number; problem_id: number | null }
   | { type: "roster"; guild_id: number; user_id: number }
+  | { type: "membership_revoked"; guild_id: number; recipient_id: number }
   // The arena (db/migrations/005_arena.sql): duel and guild-contest state
   // changes ride the same channel, so every consumer's "something moved,
   // refetch" logic covers them with no new plumbing.

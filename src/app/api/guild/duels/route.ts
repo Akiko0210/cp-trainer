@@ -8,7 +8,7 @@ import {
 import { getSessionUser } from "@/lib/auth";
 import { workerConfigured } from "@/lib/env";
 import { q } from "@/lib/db";
-import { getMyGuild } from "@/lib/guild-queries";
+import { getRequestGuild } from "@/lib/guild-queries";
 
 export const dynamic = "force-dynamic";
 
@@ -20,12 +20,12 @@ export const dynamic = "force-dynamic";
           or expired (DUEL_INVITE_TTL_S). mode 'bullet' carries the clock and
           the ladder (start rating, step per round); classic needs nothing.
 
-  No guild in the path, same as every guild route: you're in exactly one.
+  The selected guild is authorized against the viewer's memberships.
 */
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) {
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
   }
@@ -47,7 +47,8 @@ export async function GET() {
     }>(
       `select id as user_id, display_name, github_login, avatar_url,
               cf_handle, cf_rating
-       from users where guild_id = $1 and id <> $2 and cf_handle is not null
+       from users join guild_memberships m on m.user_id = users.id
+       where m.guild_id = $1 and id <> $2 and cf_handle is not null
        order by coalesce(display_name, github_login)`,
       [guild.id, user.id],
     ),
@@ -68,7 +69,7 @@ export async function POST(req: Request) {
       { status: 409 },
     );
   }
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) {
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
   }

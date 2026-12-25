@@ -11,7 +11,7 @@ import {
   useRaceFloor,
 } from "./arena-ui";
 import BulletDuelView from "./BulletDuelView";
-import { useGuildLive } from "./GuildLive";
+import { useGuildFetch, useGuildLive } from "./GuildLive";
 import { shortName } from "./guild-ui";
 import Select from "./Select";
 import { Toasts, useToasts } from "./Toast";
@@ -59,6 +59,7 @@ const START_RATINGS = Array.from(
 );
 
 export default function DuelPanel({ meId }: { meId: number }) {
+  const guildFetch = useGuildFetch();
   const { version, live, last, seq } = useGuildLive();
   const [state, setState] = useState<DuelState | null>(null);
   const [opponent, setOpponent] = useState<string>("");
@@ -73,19 +74,19 @@ export default function DuelPanel({ meId }: { meId: number }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/guild/duels");
+      const res = await guildFetch("/api/guild/duels");
       if (res.ok) setState((await res.json()) as DuelState);
     } catch {
       // Transient fetch failure: keep showing what we had; the next version
       // bump or countdown expiry retries.
     }
-  }, []);
+  }, [guildFetch]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch("/api/guild/duels");
+        const res = await guildFetch("/api/guild/duels");
         if (!res.ok || cancelled) return;
         setState((await res.json()) as DuelState);
       } catch {
@@ -95,7 +96,7 @@ export default function DuelPanel({ meId }: { meId: number }) {
     return () => {
       cancelled = true;
     };
-  }, [version]);
+  }, [version, guildFetch]);
 
   /*
     A bullet round closing is the one event where the 400ms coalesce in

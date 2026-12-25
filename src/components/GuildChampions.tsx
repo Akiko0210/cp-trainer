@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { useGuildLive } from "./GuildLive";
+import { useGuildFetch, useGuildLive } from "./GuildLive";
 import type { CategoryChampions, Champion } from "@/lib/guild-queries";
 
 /*
@@ -64,6 +64,7 @@ export default function GuildChampions({
   initial: CategoryChampions[];
   children: React.ReactNode;
 }) {
+  const guildFetch = useGuildFetch();
   const { version } = useGuildLive();
   const [byCategory, setByCategory] = useState(() => toMap(initial));
   const [justTaken, setJustTaken] = useState<Set<string>>(new Set());
@@ -77,7 +78,7 @@ export default function GuildChampions({
     let cancelled = false;
 
     void (async () => {
-      const res = await fetch("/api/guild/champions");
+      const res = await guildFetch("/api/guild/champions");
       if (!res.ok || cancelled) return;
       const { champions } = (await res.json()) as {
         champions: CategoryChampions[];
@@ -102,7 +103,7 @@ export default function GuildChampions({
     return () => {
       cancelled = true;
     };
-  }, [version]);
+  }, [version, guildFetch]);
 
   // Let the takeover highlight fade on its own, so a crown that changed hands
   // reads as news for a few seconds and then becomes ordinary.

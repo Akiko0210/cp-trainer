@@ -17,9 +17,6 @@ export default async function GuildStandingsPage() {
   if (!user) redirect("/signin");
 
   const guild = await getMyGuild(user.id);
-  // One guild per person, so there's no list to choose from: either you're in
-  // one and this is it, or you're at the door. Rendered without the hub
-  // chrome — the layout above bows out when there's no guild.
   if (!guild) return <GuildDoor />;
 
   const [standings, activity] = await Promise.all([
@@ -50,6 +47,7 @@ export default async function GuildStandingsPage() {
 
       <div className="mt-10 border-t border-line pt-4">
         <LeaveGuild
+          guildId={guild.id}
           name={guild.name}
           isLeader={guild.my_role === "leader"}
           lastMember={guild.member_count === 1}

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActionButton, BigClock, fmtDur, LoadingCard, useAct, useNow, useRaceFloor } from "./arena-ui";
 import { Podium, RecordList, TierLadder, TierPill, MatchRow } from "./battle-ui";
 import { StatusPill } from "./BattlesPanel";
-import { useGuildLive, useLiveHold } from "./GuildLive";
+import { useGuildFetch, useGuildLive, useLiveHold } from "./GuildLive";
 import { Avatar, shortName } from "./guild-ui";
 import {
   AlertsToggle,
@@ -34,6 +34,7 @@ import type { Battle, BattleMatch, BattlePlayer } from "@/lib/battle-queries";
 type RoomState = { battle: Battle; detectable: boolean };
 
 export default function BattleRoom({ id, meId }: { id: number; meId: number }) {
+  const guildFetch = useGuildFetch();
   const { version, live } = useGuildLive();
   const [state, setState] = useState<RoomState | null>(null);
   const [gone, setGone] = useState(false);
@@ -41,7 +42,7 @@ export default function BattleRoom({ id, meId }: { id: number; meId: number }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/guild/battles/${id}`);
+      const res = await guildFetch(`/api/guild/battles/${id}`);
       if (res.status === 404) {
         setGone(true);
         return;
@@ -50,13 +51,13 @@ export default function BattleRoom({ id, meId }: { id: number; meId: number }) {
     } catch {
       // Keep what we had; the next event or clock retries.
     }
-  }, [id]);
+  }, [id, guildFetch]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch(`/api/guild/battles/${id}`);
+        const res = await guildFetch(`/api/guild/battles/${id}`);
         if (cancelled) return;
         if (res.status === 404) {
           setGone(true);
@@ -70,7 +71,7 @@ export default function BattleRoom({ id, meId }: { id: number; meId: number }) {
     return () => {
       cancelled = true;
     };
-  }, [version, id]);
+  }, [version, id, guildFetch]);
 
   const { act, busy, error } = useAct(load);
 

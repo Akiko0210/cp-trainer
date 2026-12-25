@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { workerToken, workerUrl } from "@/lib/env";
-import { getMyGuild } from "@/lib/guild-queries";
+import { getRequestGuild } from "@/lib/guild-queries";
 
 export const dynamic = "force-dynamic";
 
@@ -27,16 +27,16 @@ export const dynamic = "force-dynamic";
 */
 const TOKEN_TTL_S = 12 * 60 * 60;
 
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
 
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild)
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
 
   const base = workerUrl();
-  if (!base) return NextResponse.json({ url: "/api/guild/stream" });
+  if (!base) return NextResponse.json({ url: `/api/guild/stream?guild=${guild.id}` });
 
   // Signed over the *encoded* payload string so both languages hash identical
   // bytes (worker/broadcast.py is the verifying twin). Coerce the guild id:

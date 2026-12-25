@@ -130,6 +130,14 @@ def health() -> dict:
     return {"ok": True}
 
 
+def _guild_stream_member(guild_id: int, user_id: int) -> bool:
+    with db.connect() as conn:
+        return conn.execute(
+            "select 1 from guild_memberships where guild_id = %s and user_id = %s",
+            (guild_id, user_id),
+        ).fetchone() is not None
+
+
 @app.get("/stream")
 async def stream(token: str = ""):
     """The live leaderboard, streamed from the process that never gets cut.
@@ -148,13 +156,23 @@ async def stream(token: str = ""):
     guild_id = int(claims["g"])
     user_id = int(claims["u"]) if claims.get("u") is not None else None
 
+    q = await broadcast.broadcaster.register(guild_id, user_id)
+    try:
+        # Register first so a departure during the membership check also closes the stream.
+        if user_id is not None and not await asyncio.to_thread(_guild_stream_member, guild_id, user_id):
+            raise HTTPException(403, "Guild membership required")
+    except BaseException:
+        broadcast.broadcaster.unregister(q, guild_id, user_id)
+        raise
+
     async def gen():
-        q = await broadcast.broadcaster.register(guild_id, user_id)
         try:
             yield f"event: ready\ndata: {json.dumps({'guild_id': guild_id})}\n\n"
             while True:
                 try:
                     ev = await asyncio.wait_for(q.get(), timeout=25)
+                    if ev["type"] == "membership_revoked":
+                        return
                     yield f"event: standings\ndata: {json.dumps(ev)}\n\n"
                 except TimeoutError:
                     # Comment-only heartbeat: keeps intermediaries from

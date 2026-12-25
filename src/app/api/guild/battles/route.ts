@@ -3,7 +3,7 @@ import { sweepArena } from "@/lib/arena-queries";
 import { getSessionUser } from "@/lib/auth";
 import { createBattle, getBattles } from "@/lib/battle-queries";
 import { workerConfigured } from "@/lib/env";
-import { getMyGuild } from "@/lib/guild-queries";
+import { getRequestGuild } from "@/lib/guild-queries";
 import { workerPost } from "@/lib/worker";
 
 export const dynamic = "force-dynamic";
@@ -13,12 +13,12 @@ export const dynamic = "force-dynamic";
   POST { name?, starts_at, duration_s, max_players, tier_base, tier_step }
        -> schedule a battle; the caller hosts it and is joined.
 
-  No guild in the path, same as every guild route: you're in exactly one.
+  The selected guild is authorized against the viewer's memberships.
 */
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) {
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
   }
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       { status: 409 },
     );
   }
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) {
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
   }

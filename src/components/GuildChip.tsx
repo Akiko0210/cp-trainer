@@ -2,18 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { useGuildLive } from "./GuildLive";
+import { useGuildFetch, useGuildLive } from "./GuildLive";
 import { Crest, Crown } from "./guild-ui";
 import type { MyStanding } from "@/lib/guild-queries";
 
 /*
   The guild, in the header, on every page.
 
-  This is the point of a single affiliation: your standing is a fact about you,
-  not a page you visit. It sits next to the Codeforces rating chip because it is
-  the same kind of fact, and it moves on its own — when the board reorders under
-  you, the chip pops and shows which way you went, so a change reaches you even
-  when you're deep in a category page or mid-attempt.
+  The chip follows the active guild. Live ranking changes still reach the viewer
+  while they are on a category page or mid-attempt.
 */
 
 type Guild = { slug: string; name: string; member_count: number };
@@ -25,6 +22,7 @@ export default function GuildChip({
   guild: Guild;
   standing: MyStanding;
 }) {
+  const guildFetch = useGuildFetch();
   const { version, live } = useGuildLive();
   const [now, setNow] = useState<MyStanding>(standing);
   const [delta, setDelta] = useState(0);
@@ -34,7 +32,7 @@ export default function GuildChip({
     if (version === 0) return;
     let cancelled = false;
     void (async () => {
-      const res = await fetch("/api/guild/me");
+      const res = await guildFetch("/api/guild/me");
       if (!res.ok || cancelled) return;
       const body = (await res.json()) as { standing: MyStanding | null };
       if (cancelled || !body.standing) return;
@@ -49,7 +47,7 @@ export default function GuildChip({
     return () => {
       cancelled = true;
     };
-  }, [version]);
+  }, [version, guildFetch]);
 
   useEffect(() => {
     if (delta === 0) return;

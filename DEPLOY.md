@@ -76,8 +76,8 @@ Everything below is one-time except step 6.
 - Homepage URL: `https://cp.yourdomain.com`
 - **Authorization callback URL:** `https://cp.yourdomain.com/api/auth/callback`
 
-Keep this separate from your localhost app — one app, one callback. Copy the
-client ID and generate a client secret.
+Copy the client ID and generate a client secret. Each origin that uses this
+client must have its callback registered in the OAuth app settings.
 
 ### 2. Point a domain at the box
 
@@ -145,6 +145,15 @@ DATABASE_URL='postgresql://cp:PASSWORD@localhost:5433/cp_trainer' pnpm --dir wor
 ```
 
 The ICPC crawl is polite and takes ~6 minutes.
+
+### Upgrading to multiple guilds
+
+Run `pnpm db:deploy` before starting the updated web app and worker. The
+migration moves existing guild memberships with their roles and join dates
+into `guild_memberships` and assigns existing guilds the Club type.
+Deploy the web app and worker together because the old web app reads the legacy
+guild columns. The first visit selects the earliest existing membership, and
+members can switch guilds from the guild page.
 
 ### 7. Sign in and start the guild
 
@@ -291,10 +300,10 @@ real domain on the project's page before you fill this in.
 Copy the client ID, then **Generate a new client secret** and copy that too — it
 is shown once.
 
-Two things worth knowing: an OAuth app has exactly **one** callback URL, so
-sign-in works on the production URL only and not on Vercel's per-commit preview
-URLs. And the callback is editable at any time, so if the deployed URL turns out
-different, come back and change it.
+GitHub supports multiple callback URLs per OAuth app. Sign-in from a Vercel
+preview requires its callback to be registered and that instance to send it
+as the redirect URI. If the deployed origin changes, update the callback in
+GitHub and set `PUBLIC_ORIGIN` to the new origin for that instance.
 
 ### 4. Vercel
 
@@ -568,7 +577,8 @@ relying on:
   tokens in HTTP-only cookies, with the row in Postgres as the source of truth
   so any session can be revoked server-side.
 - **The dev-only sign-in cannot exist in production.** `/api/auth/local` is
-  gated on `NODE_ENV === "development"` *and* no OAuth credentials configured.
+  gated on `NODE_ENV === "development"`, `ENABLE_LOCAL_SIGNIN=1`, and no
+  configured OAuth app. It requires a same-origin POST from the sign-in form.
 - **The worker is not on the internet.** No published port, and every acting
   endpoint additionally requires `WORKER_TOKEN` — it can re-sync any member's
   history and crawl Kattis, so reaching it must not be the same as being

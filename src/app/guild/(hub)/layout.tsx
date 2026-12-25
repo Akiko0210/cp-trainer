@@ -1,9 +1,11 @@
 import InviteCode from "../InviteCode";
+import GuildSwitcher from "../GuildSwitcher";
 import GuildTabs from "@/components/GuildTabs";
 import { Crest } from "@/components/guild-ui";
 import { getSessionUser } from "@/lib/auth";
 import { guildColors } from "@/lib/guild-brand";
-import { getMyGuild } from "@/lib/guild-queries";
+import { getMyGuild, listMyGuilds } from "@/lib/guild-queries";
+import { GUILD_KINDS } from "@/lib/guild-kind";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +32,10 @@ export default async function GuildHubLayout({
   // handle both cases themselves (sign-in redirect, or the join/create door),
   // and a header for a guild you aren't in would be a lie.
   if (!user) return <>{children}</>;
-  const guild = await getMyGuild(user.id);
+  const [guild, guilds] = await Promise.all([
+    getMyGuild(user.id),
+    listMyGuilds(user.id),
+  ]);
   if (!guild) return <>{children}</>;
 
   const { base, deep } = guildColors(guild.slug);
@@ -38,6 +43,7 @@ export default async function GuildHubLayout({
 
   return (
     <div className="pt-6">
+      <GuildSwitcher guilds={guilds} activeId={guild.id} />
       {/* ---- hero: the guild's own colours, derived from its slug ---- */}
       <div
         // relative + z-10 + an opaque base so leaderboard rows in flight slide
@@ -54,6 +60,7 @@ export default async function GuildHubLayout({
               <h1 className="font-display text-[26px] font-semibold leading-tight tracking-tight">
                 {guild.name}
               </h1>
+              <p className="mt-1 text-xs font-medium text-accent-dk">{GUILD_KINDS[guild.kind]}</p>
               {guild.tagline && (
                 <p className="mt-0.5 text-sm text-muted">{guild.tagline}</p>
               )}
@@ -69,7 +76,7 @@ export default async function GuildHubLayout({
               </p>
             </div>
           </div>
-          {canInvite && <InviteCode code={guild.invite_code} />}
+          {canInvite && <InviteCode key={guild.id} guildId={guild.id} code={guild.invite_code} />}
         </div>
       </div>
 

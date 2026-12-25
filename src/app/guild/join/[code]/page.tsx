@@ -4,15 +4,11 @@ import JoinButton from "./JoinButton";
 import { Crest } from "@/components/guild-ui";
 import { Card } from "@/components/ui";
 import { getSessionUser } from "@/lib/auth";
-import { getGuildByCode, getMyGuild } from "@/lib/guild-queries";
+import { getGuildByCode } from "@/lib/guild-queries";
+import { GUILD_KINDS } from "@/lib/guild-kind";
 
 export const dynamic = "force-dynamic";
 
-/*
-  The invite link. Shows what you're about to join before you join it — a bare
-  code in a Discord message tells you nothing, and this is also the page that
-  has to explain the one-guild rule to someone who's already in one.
-*/
 export default async function JoinPage({
   params,
 }: {
@@ -24,8 +20,6 @@ export default async function JoinPage({
   if (!user) redirect(`/signin?next=${encodeURIComponent(`/guild/join/${code}`)}`);
 
   const guild = await getGuildByCode(code, user.id);
-  const mine = await getMyGuild(user.id);
-  if (guild && mine && guild.id === mine.id) redirect("/guild");
 
   return (
     <div className="mx-auto mt-20 max-w-md">
@@ -56,7 +50,7 @@ export default async function JoinPage({
                   {guild.name}
                 </h1>
                 <p className="num text-xs text-muted">
-                  {guild.member_count} member
+                  {GUILD_KINDS[guild.kind]} · {guild.member_count} member
                   {guild.member_count === 1 ? "" : "s"}
                 </p>
               </div>
@@ -65,29 +59,7 @@ export default async function JoinPage({
               <p className="mt-3 text-sm text-muted">{guild.tagline}</p>
             )}
 
-            {mine ? (
-              <>
-                <p className="mt-4 text-sm leading-relaxed text-muted">
-                  You&apos;re in <span className="text-ink">{mine.name}</span>,
-                  and a person belongs to one guild at a time. Leave that one
-                  first if you mean to switch.
-                </p>
-                <Link
-                  href="/guild"
-                  className="mt-4 inline-block rounded-xl border border-line px-4 py-2.5 text-sm font-medium hover:bg-card-2"
-                >
-                  Go to {mine.name}
-                </Link>
-              </>
-            ) : (
-              <>
-                <p className="mt-4 text-sm leading-relaxed text-muted">
-                  Joining puts you on their boards — overall, per area, and
-                  streaks — and puts them on yours.
-                </p>
-                <JoinButton code={code} />
-              </>
-            )}
+            <JoinButton code={code} isMember={guild.my_role !== null} />
           </>
         )}
       </Card>

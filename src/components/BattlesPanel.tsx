@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ActionButton, fmtDur, LoadingCard, useAct } from "./arena-ui";
 import { countdown, useNowMs } from "./contest-ui";
-import { useGuildLive } from "./GuildLive";
+import { useGuildFetch, useGuildLive } from "./GuildLive";
 import { Avatar, shortName } from "./guild-ui";
 import LocalTime from "./LocalTime";
 import Select from "./Select";
@@ -64,6 +64,7 @@ export function StatusPill({ status }: { status: BattleStatus }) {
 }
 
 export default function BattlesPanel({ meId }: { meId: number }) {
+  const guildFetch = useGuildFetch();
   const { version } = useGuildLive();
   const [state, setState] = useState<BattlesState | null>(null);
   const now = useNowMs();
@@ -78,18 +79,18 @@ export default function BattlesPanel({ meId }: { meId: number }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/guild/battles");
+      const res = await guildFetch("/api/guild/battles");
       if (res.ok) setState((await res.json()) as BattlesState);
     } catch {
       // Keep the last good state; the next event retries.
     }
-  }, []);
+  }, [guildFetch]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch("/api/guild/battles");
+        const res = await guildFetch("/api/guild/battles");
         if (!res.ok || cancelled) return;
         setState((await res.json()) as BattlesState);
       } catch {
@@ -99,7 +100,7 @@ export default function BattlesPanel({ meId }: { meId: number }) {
     return () => {
       cancelled = true;
     };
-  }, [version]);
+  }, [version, guildFetch]);
 
   const { act, busy, error } = useAct(load);
 

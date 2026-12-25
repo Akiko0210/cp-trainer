@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createContest, getContests, sweepArena } from "@/lib/arena-queries";
 import { getSessionUser } from "@/lib/auth";
 import { workerConfigured } from "@/lib/env";
-import { getMyGuild } from "@/lib/guild-queries";
+import { getRequestGuild } from "@/lib/guild-queries";
 
 export const dynamic = "force-dynamic";
 
@@ -13,10 +13,10 @@ export const dynamic = "force-dynamic";
        -> open a lobby. Problems are NOT chosen yet — they're picked at start,
           against the final field, so nobody races on a problem they've seen.
 */
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) {
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
   }
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
       { status: 409 },
     );
   }
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) {
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
   }

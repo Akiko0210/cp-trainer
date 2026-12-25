@@ -69,12 +69,14 @@ export default async function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
+      {/* Browser extensions can add attributes to the body before hydration. */}
       <body
+        suppressHydrationWarning
         className={`${inter.variable} ${space.variable} ${mono.variable} min-h-screen antialiased`}
       >
         {/* One live stream and one champions store for the whole app: every
             guild surface reads from these instead of opening its own. */}
-        <GuildLive enabled={!!guild}>
+        <GuildLive key={guild?.id ?? "none"} guildId={guild?.id ?? null}>
           <NotificationsProvider
             meId={user?.id ?? 0}
             initial={inbox}

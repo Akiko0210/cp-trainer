@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { getMyGuild, getMyStanding } from "@/lib/guild-queries";
+import { getRequestGuild, getMyStanding } from "@/lib/guild-queries";
 
 export const dynamic = "force-dynamic";
 
@@ -9,11 +9,11 @@ export const dynamic = "force-dynamic";
   where you sit, how many crowns you hold. Deliberately not the whole board —
   this is re-fetched on every live event, from every open page.
 */
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
 
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) return NextResponse.json({ guild: null, standing: null });
 
   return NextResponse.json(

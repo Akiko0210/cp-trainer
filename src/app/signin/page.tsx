@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionUser, oauthConfigured, safeNext } from "@/lib/auth";
+import { getSessionUser, localSignInEnabled, oauthConfigured, safeNext } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -42,19 +42,17 @@ export default async function SignInPage({
           </a>
         ) : (
           <div className="mt-6 rounded-xl border border-line bg-page p-4 text-sm">
-            <a
-              href={`/api/auth/local${query}`}
-              className="mb-4 flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-3 text-[15px] font-medium text-accent-ink hover:opacity-90"
-            >
-              Continue as local user
-            </a>
-            <p className="mb-4 text-xs leading-relaxed text-muted">
-              Available because this is <code className="num">next dev</code>{" "}
-              and no OAuth app is configured — it signs you into the local
-              account holding your mirrored history. It disappears the moment
-              real credentials exist, and never exists in production.
-            </p>
-            <p className="font-medium">To share this with your club</p>
+            {localSignInEnabled() && (
+              <form action={`/api/auth/local${query}`} method="post" className="mb-4">
+                <button
+                  type="submit"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-3 text-[15px] font-medium text-accent-ink hover:opacity-90"
+                >
+                  Continue as local user
+                </button>
+              </form>
+            )}
+            <p className="font-medium">GitHub sign-in needs to be configured</p>
             <p className="mt-2 leading-relaxed text-muted">
               Register an OAuth app at{" "}
               <a
@@ -65,11 +63,9 @@ export default async function SignInPage({
               >
                 github.com/settings/developers
               </a>{" "}
-              with callback URL{" "}
-              <code className="num text-xs">
-                http://localhost:3000/api/auth/callback
-              </code>
-              , then put the id and secret in <code className="num">.env</code>:
+              with <code className="num text-xs">/api/auth/callback</code> on this
+              server&apos;s origin. For local development, put the ID and secret in{" "}
+              <code className="num">.env.local</code>.
             </p>
             <pre className="num mt-3 overflow-x-auto rounded-lg bg-card-2 p-3 text-[11px] leading-relaxed">
 {`GITHUB_CLIENT_ID=...

@@ -20,10 +20,11 @@ export async function GET(req: Request) {
     return NextResponse.redirect(new URL("/signin?error=state", origin));
   }
 
+  const response = NextResponse.redirect(new URL(next, origin));
   try {
     const profile = await exchangeCode(code, origin);
     const userId = await upsertGithubUser(profile);
-    await createSession(userId, req.headers.get("user-agent") ?? undefined);
+    await createSession(response, userId, req.headers.get("user-agent") ?? undefined);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Sign-in failed.";
     return NextResponse.redirect(
@@ -31,5 +32,5 @@ export async function GET(req: Request) {
     );
   }
 
-  return NextResponse.redirect(new URL(next, origin));
+  return response;
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { getChampions, getMyGuild } from "@/lib/guild-queries";
+import { getChampions, getRequestGuild } from "@/lib/guild-queries";
 
 export const dynamic = "force-dynamic";
 
@@ -10,11 +10,11 @@ export const dynamic = "force-dynamic";
   because they all read from one client-side store (GuildChampions.tsx) rather
   than fetching individually.
 */
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
 
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) return NextResponse.json({ champions: [] });
 
   return NextResponse.json(

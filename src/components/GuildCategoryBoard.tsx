@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useGuildLive } from "./GuildLive";
+import { useGuildFetch, useGuildLive } from "./GuildLive";
 import { Avatar, Crown, Medal } from "./guild-ui";
 import { useRankMotion } from "./useRankMotion";
 import type { Standing } from "@/lib/guild-queries";
@@ -37,6 +37,7 @@ export default function GuildCategoryBoard({
   meId: number;
   initial: Standing[];
 }) {
+  const guildFetch = useGuildFetch();
   const { version, live } = useGuildLive();
   const [rows, setRows] = useState(initial);
 
@@ -44,7 +45,7 @@ export default function GuildCategoryBoard({
     if (version === 0) return;
     let cancelled = false;
     void (async () => {
-      const res = await fetch(
+      const res = await guildFetch(
         `/api/guild/standings?board=elo&category=cat-${categorySlug}`,
       );
       if (!res.ok || cancelled) return;
@@ -54,7 +55,7 @@ export default function GuildCategoryBoard({
     return () => {
       cancelled = true;
     };
-  }, [categorySlug, version]);
+  }, [categorySlug, version, guildFetch]);
 
   // Members with no estimate in this area aren't ranked here — an unrated row
   // would be noise, and the count below says how many are actually in contest.

@@ -1,5 +1,6 @@
 "use client";
 
+import { useGuildFetch } from "./GuildLive";
 import { useCallback, useEffect, useState } from "react";
 import { Card } from "./ui";
 
@@ -114,6 +115,7 @@ export function ActionButton({
  * route writes it for the UI), refetch whatever the caller renders from.
  */
 export function useAct(load: () => Promise<void>) {
+  const guildFetch = useGuildFetch();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const act = useCallback(
@@ -121,7 +123,7 @@ export function useAct(load: () => Promise<void>) {
       setBusy(true);
       setError(null);
       try {
-        const res = await fetch(url, {
+        const res = await guildFetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
@@ -135,7 +137,7 @@ export function useAct(load: () => Promise<void>) {
         setBusy(false);
       }
     },
-    [load],
+    [load, guildFetch],
   );
   return { act, busy, error };
 }

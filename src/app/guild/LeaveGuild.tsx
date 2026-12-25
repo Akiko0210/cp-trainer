@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 /*
@@ -9,23 +8,36 @@ import { useState } from "react";
   leaveGuild), which is worth knowing *before* you click rather than after.
 */
 export default function LeaveGuild({
+  guildId,
   name,
   isLeader,
   lastMember,
 }: {
+  guildId: number;
   name: string;
   isLeader: boolean;
   lastMember: boolean;
 }) {
-  const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const [error, setError] = useState("");
+
   async function leave() {
     setBusy(true);
-    await fetch("/api/guild", { method: "DELETE" });
+    setError("");
+    try {
+      const res = await fetch(`/api/guild?guild=${guildId}`, { method: "DELETE" });
+      if (res.ok) {
+        window.location.assign("/guild");
+        return;
+      }
+      const body = await res.json().catch(() => null);
+      setError(body?.error ?? "Could not leave the guild.");
+    } catch {
+      setError("Could not leave the guild.");
+    }
     setBusy(false);
-    router.refresh();
   }
 
   if (!confirming) {
@@ -44,7 +56,7 @@ export default function LeaveGuild({
       <span className="text-muted">
         Leave {name}?{" "}
         {isLeader && !lastMember && (
-          <>The next-longest-standing member becomes leader.</>
+          <>Leadership passes to an officer or the longest-standing member.</>
         )}
         {isLeader && lastMember && (
           <>You&apos;re the last member — the guild will be left empty.</>
@@ -53,7 +65,7 @@ export default function LeaveGuild({
       <button
         onClick={leave}
         disabled={busy}
-        className="rounded-lg border border-line px-3 py-1.5 font-medium text-wa hover:bg-card-2 disabled:opacity-50"
+        className="rounded-lg border border-line px-3 py-1.5 font-medium text-ink hover:bg-card-2 disabled:opacity-50"
       >
         {busy ? "Leaving…" : "Leave"}
       </button>
@@ -63,6 +75,7 @@ export default function LeaveGuild({
       >
         Cancel
       </button>
+      {error && <span role="alert">{error}</span>}
     </div>
   );
 }

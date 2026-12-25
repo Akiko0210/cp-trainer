@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import GuildChip from "./GuildChip";
 import NotificationBell from "./NotificationBell";
@@ -14,9 +14,22 @@ const LINKS = [
   { href: "/solve", label: "Solve" },
   { href: "/icpc", label: "ICPC" },
   { href: "/contests", label: "Contests" },
-  { href: "/guild", label: "Guild" },
+  { href: "/guild", label: "Guilds" },
   { href: "/mistakes", label: "Mistakes" },
 ];
+
+function NavPending() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+
+  return (
+    <span
+      role="status"
+      aria-label="Loading page"
+      className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent motion-safe:animate-pulse"
+    />
+  );
+}
 
 export default function Nav({
   handle,
@@ -64,13 +77,14 @@ export default function Nav({
                 key={l.href}
                 href={l.href}
                 aria-current={active ? "page" : undefined}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-sm transition-colors ${
+                className={`relative shrink-0 rounded-full px-3 py-1.5 text-sm transition-colors ${
                   active
                     ? "bg-accent-soft font-medium text-accent-dk"
                     : "text-muted hover:text-ink"
                 }`}
               >
                 {l.label}
+                <NavPending />
               </Link>
             );
           })}

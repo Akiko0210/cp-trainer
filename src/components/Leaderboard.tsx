@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useGuildLive } from "./GuildLive";
+import { useGuildFetch, useGuildLive } from "./GuildLive";
 import Select from "./Select";
 import { Avatar, Crown, Medal } from "./guild-ui";
 import { useRankMotion } from "./useRankMotion";
@@ -46,32 +46,32 @@ export default function Leaderboard({
   meId: number;
   initial: Payload;
 }) {
+  const guildFetch = useGuildFetch();
   const { version, live, pulse } = useGuildLive();
   const [board, setBoard] = useState<string>("elo");
   const [category, setCategory] = useState<string>("");
-  const [data, setData] = useState<Payload>(initial);
+  const [fetched, setFetched] = useState<Payload>(initial);
+  const useInitial = version === 0 && board === "elo" && !category;
+  const data = useInitial ? initial : fetched;
 
   useEffect(() => {
-    // The initial payload is already the "elo, all topics, version 0" answer.
-    // Back on the default view: restore it. Returning without doing so leaves
-    // the previous tab's rows (whose `value` means something else) on screen.
-    if (version === 0 && board === "elo" && !category) {
-      setData(initial);
-      return;
-    }
+    // The first server payload already contains the default board.
+    if (useInitial) return;
     let cancelled = false;
     void (async () => {
       const params = new URLSearchParams({ board });
       if (category) params.set("category", category);
-      const res = await fetch(`/api/guild/standings?${params}`);
-      if (res.ok && !cancelled) setData(await res.json());
+      const res = await guildFetch(`/api/guild/standings?${params}`);
+      if (!res.ok) return;
+      const payload: Payload = await res.json();
+      if (!cancelled) setFetched(payload);
     })();
     // Guards against a slow response for the previous tab landing after a
     // faster one for the tab you actually switched to.
     return () => {
       cancelled = true;
     };
-  }, [board, category, version, initial]);
+  }, [board, category, version, useInitial, guildFetch]);
 
   const ranked = data.standings;
   const myRank = ranked.findIndex((s) => s.user_id === meId) + 1;

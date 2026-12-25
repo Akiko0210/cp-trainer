@@ -23,6 +23,7 @@ export type NotificationKind =
 
 export type InboxRow = {
   id: number;
+  guild_id: number;
   kind: NotificationKind;
   duel_id: number | null;
   actor_id: number | null;
@@ -51,7 +52,7 @@ export type InboxRow = {
 };
 
 const INBOX_SELECT = `
-  select n.id, n.kind, n.duel_id, n.actor_id,
+  select n.id, n.guild_id, n.kind, n.duel_id, n.actor_id,
          coalesce(a.display_name, a.github_login) as actor_name,
          n.payload, n.created_at, n.seen_at, n.read_at,
          d.status as duel_status, d.expires_at, d.challenger_id, d.opponent_id,

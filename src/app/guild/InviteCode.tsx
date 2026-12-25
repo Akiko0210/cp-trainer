@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-export default function InviteCode({ code: initial }: { code: string }) {
+export default function InviteCode({ code: initial, guildId }: { code: string; guildId: number }) {
   const [code, setCode] = useState(initial);
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -22,7 +22,7 @@ export default function InviteCode({ code: initial }: { code: string }) {
   async function rotate() {
     if (busy) return;
     setBusy(true);
-    const res = await fetch("/api/guild/invite", { method: "POST" });
+    const res = await fetch(`/api/guild/invite?guild=${guildId}`, { method: "POST" });
     if (res.ok) setCode((await res.json()).invite_code);
     setBusy(false);
   }

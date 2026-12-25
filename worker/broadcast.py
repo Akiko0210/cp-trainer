@@ -261,6 +261,10 @@ class Broadcaster:
             # claim is not "everyone" — they are nobody, for these.
             if recipient is not None and (uid is None or uid != recipient):
                 continue
+            if event.get("type") == "membership_revoked":
+                # Deliver revocation before any buffered standings, even to a slow viewer.
+                while not q.empty():
+                    q.get_nowait()
             try:
                 q.put_nowait(event)
             except asyncio.QueueFull:

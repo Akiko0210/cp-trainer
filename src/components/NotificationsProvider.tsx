@@ -342,7 +342,7 @@ export default function NotificationsProvider({
       requestNotifyPermission();
       if (row.duel_id === null) return "Nothing to act on.";
       try {
-        const res = await fetch(`/api/guild/duels/${row.duel_id}`, {
+        const res = await fetch(`/api/guild/duels/${row.duel_id}?guild=${row.guild_id}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action }),

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
+import type { NextResponse } from "next/server";
 import { cache } from "react";
 import { one, q } from "./db";
 
@@ -33,6 +34,11 @@ export type SessionUser = {
 
 export function oauthConfigured(): boolean {
   return !!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET);
+}
+
+export function localSignInEnabled(): boolean {
+  return process.env.NODE_ENV === "development" &&
+    process.env.ENABLE_LOCAL_SIGNIN === "1" && !oauthConfigured();
 }
 
 export function authorizeUrl(state: string, origin: string): string {
@@ -127,7 +133,7 @@ export async function upsertGithubUser(profile: {
   return row!.id;
 }
 
-export async function createSession(userId: number, userAgent?: string) {
+export async function createSession(response: NextResponse, userId: number, userAgent?: string) {
   const token = randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + SESSION_DAYS * 86400_000);
   await q(
@@ -138,8 +144,7 @@ export async function createSession(userId: number, userAgent?: string) {
   // Sign-in is a good moment to take out the rubbish: expired rows are dead
   // weight and nothing else ever deletes them.
   await q("delete from sessions where expires_at < now()");
-  const jar = await cookies();
-  jar.set(COOKIE, token, {
+  response.cookies.set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",

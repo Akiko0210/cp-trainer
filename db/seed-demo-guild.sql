@@ -12,7 +12,7 @@
 --   delete from users where github_id between 900001 and 900006;
 --   delete from guilds where slug = 'sjsu-cp';   -- also empties the guild
 --
--- (Submissions cascade from users; users.guild_id nulls out with the guild.)
+-- (Submissions cascade from users; memberships cascade from guilds.)
 
 insert into users
   (github_id, github_login, display_name, avatar_url, cf_handle, cf_rating, cf_rank)
@@ -34,18 +34,17 @@ values ('sjsu-cp', 'SJSU Competitive Programming',
           order by id limit 1))
 on conflict (slug) do nothing;
 
--- Whoever owns this install leads the guild.
-update users set guild_id = (select id from guilds where slug = 'sjsu-cp'),
-                 guild_role = 'leader',
-                 guild_joined_at = now()
-where id = (select id from users where coalesce(github_id, 0) < 900000
-             order by id limit 1)
-  and guild_id is null;
+-- Whoever owns this install leads a new demo guild.
+insert into guild_memberships (guild_id, user_id, role)
+select g.id, g.created_by, 'leader' from guilds g
+where g.slug = 'sjsu-cp' and g.created_by is not null
+  and not exists (select 1 from guild_memberships m where m.guild_id = g.id and m.role = 'leader')
+on conflict (guild_id, user_id) do nothing;
 
-update users set guild_id = (select id from guilds where slug = 'sjsu-cp'),
-                 guild_role = 'member',
-                 guild_joined_at = now()
-where github_id between 900001 and 900006 and guild_id is null;
+insert into guild_memberships (guild_id, user_id, role)
+select g.id, u.id, 'member' from guilds g cross join users u
+where g.slug = 'sjsu-cp' and u.github_id between 900001 and 900006
+on conflict (guild_id, user_id) do nothing;
 
 -- The one fabricated part: a little recent activity, so the streak and 30-day
 -- boards aren't a column of zeros. Real mirrored history decides the ability

@@ -7,7 +7,7 @@ import {
   sweepArena,
 } from "@/lib/arena-queries";
 import { getSessionUser } from "@/lib/auth";
-import { getMyGuild } from "@/lib/guild-queries";
+import { getRequestGuild } from "@/lib/guild-queries";
 import { workerPost } from "@/lib/worker";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export async function POST(
 ) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  const guild = await getMyGuild(user.id);
+  const guild = await getRequestGuild(user.id, req);
   if (!guild) {
     return NextResponse.json({ error: "You're not in a guild." }, { status: 404 });
   }

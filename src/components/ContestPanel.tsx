@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ActionButton, fmtClock, fmtDur, slotLetter, useNow } from "./arena-ui";
-import { useGuildLive } from "./GuildLive";
+import { useGuildFetch, useGuildLive } from "./GuildLive";
 import { Avatar, shortName } from "./guild-ui";
 import { Card } from "./ui";
 import type { GuildContest } from "@/lib/arena-queries";
@@ -27,6 +27,7 @@ const DURATIONS = [30, 45, 60, 90, 120, 180] as const;
 const RATINGS = Array.from({ length: 28 }, (_, i) => 800 + i * 100);
 
 export default function ContestPanel({ meId }: { meId: number }) {
+  const guildFetch = useGuildFetch();
   const { version } = useGuildLive();
   const [state, setState] = useState<ContestsState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,18 +40,18 @@ export default function ContestPanel({ meId }: { meId: number }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/guild/contests");
+      const res = await guildFetch("/api/guild/contests");
       if (res.ok) setState((await res.json()) as ContestsState);
     } catch {
       // Keep the last good state; the next event or expiry retries.
     }
-  }, []);
+  }, [guildFetch]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch("/api/guild/contests");
+        const res = await guildFetch("/api/guild/contests");
         if (!res.ok || cancelled) return;
         setState((await res.json()) as ContestsState);
       } catch {
@@ -60,14 +61,14 @@ export default function ContestPanel({ meId }: { meId: number }) {
     return () => {
       cancelled = true;
     };
-  }, [version]);
+  }, [version, guildFetch]);
 
   const act = useCallback(
     async (url: string, body: Record<string, unknown>) => {
       setBusy(true);
       setError(null);
       try {
-        const res = await fetch(url, {
+        const res = await guildFetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
@@ -81,7 +82,7 @@ export default function ContestPanel({ meId }: { meId: number }) {
         setBusy(false);
       }
     },
-    [load],
+    [load, guildFetch],
   );
 
   const open = state?.open ?? null;

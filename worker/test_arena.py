@@ -82,11 +82,15 @@ def setup(conn) -> dict:
         users = []
         for i in range(1, 7):
             cur.execute(
-                "insert into users (cf_handle, display_name, guild_id, guild_role)"
-                " values (%s, %s, %s, 'member') returning id",
-                (f"{HANDLE_PREFIX}{i}__", f"player {i}", gid),
+                "insert into users (cf_handle, display_name) values (%s, %s) returning id",
+                (f"{HANDLE_PREFIX}{i}__", f"player {i}"),
             )
-            users.append(cur.fetchone()["id"])
+            user_id = cur.fetchone()["id"]
+            cur.execute(
+                "insert into guild_memberships (guild_id, user_id, role) values (%s, %s, %s)",
+                (gid, user_id, "leader" if i == 1 else "member"),
+            )
+            users.append(user_id)
         problems: dict[int, int] = {}
         for rating in [*range(800, 2100, 100), 3000, 3500]:
             cur.execute(

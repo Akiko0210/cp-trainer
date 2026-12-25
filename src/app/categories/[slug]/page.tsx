@@ -15,6 +15,7 @@ import {
   daysAgo,
   heatLabel,
 } from "@/lib/taxonomy";
+import { getAreaTechniques } from "@/lib/technique-queries";
 
 export const dynamic = "force-dynamic";
 
@@ -39,8 +40,9 @@ export default async function CategoryPage({
   if (!topic) notFound();
 
   const target = Math.round(topic.rating_estimate ?? user.cf_rating ?? 1200) + 150;
-  const [topics, unsolved, guild] = await Promise.all([
+  const [topics, techniques, unsolved, guild] = await Promise.all([
     getCategoryTopics(user.id, catSlug),
+    getAreaTechniques(user.id, slug),
     getUnsolvedInTopic(user.id, topic.id, target),
     getMyGuild(user.id),
   ]);
@@ -207,6 +209,30 @@ export default async function CategoryPage({
           category&apos;s color · dashed = 45+ days idle, due for review.
         </p>
       </Card>
+
+      {techniques.length > 0 && (
+        <Card className="mb-4">
+          <Label>Techniques</Label>
+          <div className="flex flex-wrap gap-1.5">
+            {techniques.map((t) => (
+              <Link
+                key={t.slug}
+                href={`/techniques/${t.slug}`}
+                className="flex items-center gap-1.5 rounded-(--radius-chip) border border-line px-2.5 py-1.5 text-[13px] leading-none hover:border-accent/50"
+              >
+                {t.name}
+                <span className="num text-[11px] text-muted" title={`${t.solved} of ${t.problems} solved`}>
+                  {t.solved}/{t.problems}
+                </span>
+              </Link>
+            ))}
+          </div>
+          <p className="mt-4 border-t border-line pt-3 text-xs text-muted">
+            Codeforces and Kattis problems, sorted by an AI that worked out a solution to each.
+            It can be wrong, and this doesn&apos;t change your scores.
+          </p>
+        </Card>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

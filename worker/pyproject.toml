@@ -12,4 +12,5 @@ dependencies = [
     "nh3>=0.3.8",
     "lxml>=6.2.1",
     "requests>=2.34.2",
+    "anthropic>=1",
 ]

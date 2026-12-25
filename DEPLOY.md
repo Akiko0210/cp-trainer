@@ -599,6 +599,42 @@ Rotate a secret by changing it in `.env` and running
 `docker compose up -d`. Rotating `WORKER_TOKEN` needs both services restarted
 together, which that command does.
 
+## AI problem solver
+
+Optional and off by default. It adds techniques and hints to problems, and it
+**costs money** on your Anthropic account. Migration 011 adds its tables and
+changes no existing rows. Set these on the **worker** only:
+
+| Variable | What it does |
+|---|---|
+| `ANTHROPIC_API_KEY` | A key from the [Claude Console](https://platform.claude.com/settings/keys). |
+| `SOLVER_BUDGET_USD` | The most it may ever spend, in total and not per month. Raise it to continue. |
+| `SOLVER_CONTACT` | An email or URL of yours. Kattis requires bots to say who runs them, so Kattis problems wait until this is set. |
+| `SOLVER_MODEL` | Optional. `claude-opus-5-6` by default. Also `claude-opus-5-5`, `claude-sonnet-5-6`, `claude-haiku-5-5`. |
+
+**Start with a budget of 5** and read some hints before raising it. Each request
+is capped at $0.24 with the default model at batch prices. The real cost is
+usually well below that, but it has not been measured yet. After the first
+batches, `uv run python solver.py` in worker/ shows what was solved and spent,
+so you can work out the cost per problem.
+
+The worker sends up to 100 problems per sync interval as one batch, and stores
+the results on a later pass. Most batches finish within an hour. Problems people
+have worked on go first, then contest sets, then the rest. If the API is down,
+the worker logs `problem solver pass failed` and tries again later. Sync is not
+affected. `uv run python solver.py run` does one pass by hand.
+
+Batches are stored by Anthropic for 29 days, and Opus 5.6 needs an organization
+that allows 30-day retention. No member data is sent, only problems. The cap
+counts what this worker sends, so set a spend limit in the Console as well.
+
+**Kattis's rules.** Its [terms](https://open.kattis.com/contracts/current/tos)
+allow copying a statement only where a license on its page permits it, so only
+those statements are sent. The rest go by title. Statements are never stored.
+Its `robots.txt` also asks that content not be used to train AI. This does not
+train anything, but if you would rather not send statements to a model at all,
+leave `SOLVER_CONTACT` unset.
+
 ## Bootcamp and Open Kattis
 
 Use a separate worktree, an isolated Postgres database and a dedicated development
@@ -692,8 +728,9 @@ pnpm exec tsc --noEmit
 pnpm build
 pnpm test:bootcamp
 pnpm test:icpc
+pnpm test:techniques
 pnpm test:deploy
-PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py worker/test_bootcamp.py -v
+PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py worker/test_bootcamp.py worker/test_solver.py -v
 BOOTCAMP_TEST_ORIGIN=http://127.0.0.1:3368 worker/.venv/bin/python scripts/bootcamp-smoke.py
 ```
 

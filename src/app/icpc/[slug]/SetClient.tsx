@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { HintButton, HintPanel } from "@/components/Hint";
 import ConnectDialog from "@/components/kattis/ConnectDialog";
 import { useKattisAccount } from "@/components/kattis/api";
 import Select from "@/components/Select";
@@ -42,6 +43,7 @@ export default function SetClient({
   const [busy, setBusy] = useState(false);
   const { toasts, push: showToast } = useToasts();
   const [tagging, setTagging] = useState<{ problem: number; attempt: number } | null>(null);
+  const [hinting, setHinting] = useState<number | null>(null);
   const [connecting, setConnecting] = useState(false);
   const { account, setAccount } = useKattisAccount();
   const needsKattis =
@@ -204,6 +206,13 @@ export default function SetClient({
                 ) : null}
 
                 <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                  {p.has_hint && (
+                    <HintButton
+                      title={p.title}
+                      open={hinting === p.id}
+                      onClick={() => setHinting(hinting === p.id ? null : p.id)}
+                    />
+                  )}
                   {isWorking ? (
                     <>
                       <button
@@ -238,6 +247,8 @@ export default function SetClient({
                     </>
                   )}
                 </span>
+
+                {hinting === p.id && <HintPanel problemId={p.id} title={p.title} />}
 
                 {tagging?.problem === p.id && (
                   <div className="mt-1 w-full border-t border-line pt-2.5">

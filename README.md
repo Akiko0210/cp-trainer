@@ -18,7 +18,8 @@ solved to get there, with the measurements — see **[PROJECT.md](PROJECT.md)**.
   ([sync.py](worker/sync.py)), the ability model
   ([estimator.py](worker/estimator.py)) and mastery assembly
   ([mastery.py](worker/mastery.py)), the topic tree
-  ([topics.py](worker/topics.py)), and the CF problemset / Kattis-ICPC seeds. Re-syncs every user on an interval.
+  ([topics.py](worker/topics.py)), the optional AI problem solver
+  ([solver.py](worker/solver.py)), and the CF problemset / Kattis-ICPC seeds. Re-syncs every user on an interval.
 - **`db/schema.sql`** — Postgres. The spine: objective `submissions`
   (judge-mirrored) and subjective `attempts`/`mistakes` (user-supplied) are
   separate tables, reconciled by problem + time window. Multi-tenant from day
@@ -547,6 +548,32 @@ CP Trainer does not scrape Kattis accounts or historical submissions. Solves
 marked by hand stay separate from judged ones (`manual` and `kattis_cli`), and
 only judged ones can score in a bootcamp. Personal solved totals count distinct
 problem IDs.
+
+### Hints and techniques (AI)
+
+Codeforces tags are broad (`dp`) and Kattis has none. So the worker can have
+Claude work out a solution to each problem and file it under one to four
+techniques from a fixed list of 88, such as Knapsack or Segment Tree
+([solver.py](worker/solver.py)). It is off until the operator
+[turns it on](DEPLOY.md#ai-problem-solver).
+
+**Each problem is solved once** and the result is shared by everyone. Syncs and
+page loads never call the model. Only a failed attempt is sent again, three
+times at most. A total spending cap covers everything, counting requests still
+in flight at their worst case.
+
+You see the results in two places. Each area page lists its **Techniques**, and
+each technique lists its problems from both judges. **Hint**, on an ICPC set and
+on the solve page, names the technique first and shows the approach only on a
+second click. Both leave out any problem you are competing on at that moment, in
+a virtual contest, bootcamp round, duel, guild contest or battle. The server
+checks this, not the page.
+
+It can be wrong, and the page says so. Codeforces offers no statements through
+its API, so there the model gets the title, tags and rating, and is told to say
+when it doesn't recognize the problem. Kattis statements are read only when
+their page carries an open license. **None of this affects mastery scores.** That
+waits until its accuracy has been measured against hand-labelled problems.
 
 ICPC problems stay out of the mastery model on purpose — Kattis carries no
 topic tags and its 1–10 difficulty is not CF-comparable, so mixing it in would

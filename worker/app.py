@@ -8,7 +8,8 @@ Run:  uv run uvicorn app:app --port 8787
 Env:  DATABASE_URL, SYNC_INTERVAL_MINUTES (default 30),
       CONTEST_REFRESH_MINUTES (default 360), ARENA_POLL_SECONDS (default 10),
       ARENA_BULLET_POLL_SECONDS (default 2), WORKER_PORT, WORKER_TOKEN (shared
-      with the Next app; required outside localhost)
+      with the Next app; required outside localhost), and the settings of the
+      AI problem solver, listed in solver.py
 """
 
 import asyncio
@@ -29,6 +30,7 @@ import db
 import kattis
 import seed_cf
 import seed_icpc
+import solver
 import sync
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -88,9 +90,27 @@ async def _contest_loop() -> None:
         await asyncio.sleep(CONTEST_REFRESH_MINUTES * 60)
 
 
+async def _solver_loop() -> None:
+    """Work through problems with the model (worker/solver.py), on the sync
+    cadence so it adds no extra database wake-ups. In a thread, and on its own:
+    nothing here can delay a sync."""
+    try:
+        settings = solver.Settings()
+    except solver.Off as e:
+        log.info("problem solver off: %s", e)
+        return
+    while True:
+        try:
+            log.info("problem solver: %s", await asyncio.to_thread(solver.run, settings))
+        except Exception as e:
+            # Type only: an API error can carry the request, and that is a statement.
+            log.warning("problem solver pass failed: %s", type(e).__name__)
+        await asyncio.sleep(SYNC_INTERVAL_MINUTES * 60)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
-    tasks = [asyncio.create_task(_scheduler()), asyncio.create_task(_contest_loop())]
+    tasks = [asyncio.create_task(loop()) for loop in (_scheduler, _contest_loop, _solver_loop)]
     if WORKER_TOKEN and kattis.enabled():
         tasks.extend(asyncio.create_task(kattis.consume(maintenance=i == 0)) for i in range(3))
     # One boot-time poke so a duel, contest or battle that was live (or

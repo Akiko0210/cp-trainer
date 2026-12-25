@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Toasts, useToasts } from "@/components/Toast";
+import { HintButton, HintPanel } from "@/components/Hint";
 import Select from "@/components/Select";
 import { Card, Label, VerdictBadge } from "@/components/ui";
 import type { OpenAttempt, PickerTopic, Recommendation } from "@/lib/queries";
@@ -35,6 +36,8 @@ export default function SolveClient({
 
   const [attempt, setAttempt] = useState<{
     id: number;
+    problemId: number;
+    hasHint: boolean;
     startedAt: number;
     title: string;
     url: string;
@@ -43,6 +46,8 @@ export default function SolveClient({
     openAttempt
       ? {
           id: openAttempt.id,
+          problemId: openAttempt.problem_id,
+          hasHint: openAttempt.has_hint,
           startedAt: new Date(openAttempt.started_at).getTime(),
           title: openAttempt.title,
           url: openAttempt.url,
@@ -54,6 +59,7 @@ export default function SolveClient({
   const [outcome, setOutcome] = useState<"ac" | "gave_up" | null>(null);
   const [verdicts, setVerdicts] = useState<Verdict[]>([]);
   const [checking, setChecking] = useState(false);
+  const [hinting, setHinting] = useState(false);
   const { toasts, push: showToast } = useToasts();
 
   const loadRec = useCallback(
@@ -100,6 +106,8 @@ export default function SolveClient({
     const a = await res.json();
     setAttempt({
       id: a.id,
+      problemId: rec.id,
+      hasHint: rec.has_hint,
       startedAt: new Date(a.started_at).getTime(),
       title: rec.title,
       url: rec.url,
@@ -107,6 +115,7 @@ export default function SolveClient({
     });
     setFirstSubmitAt(null);
     setOutcome(null);
+    setHinting(false);
     setVerdicts([]);
     setPhase("running");
     window.open(rec.url, "_blank", "noopener");
@@ -294,6 +303,16 @@ export default function SolveClient({
               >
                 Open on Codeforces ↗
               </a>
+              {attempt.hasHint && (
+                <div className="mt-4 flex flex-col items-start gap-3">
+                  <HintButton
+                    title={attempt.title}
+                    open={hinting}
+                    onClick={() => setHinting(!hinting)}
+                  />
+                  {hinting && <HintPanel problemId={attempt.problemId} title={attempt.title} />}
+                </div>
+              )}
 
               {phase === "review" && (
                 <ReviewPanel

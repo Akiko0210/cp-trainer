@@ -24,9 +24,9 @@ create table if not exists users (
   created_at    timestamptz not null default now()
 );
 
--- Seeded from usaco.guide module tree (divisions -> modules/topics), plus
--- canonical category rows (division = 'Category', slug 'cat-*'); each module
--- carries category_slug -> its major ICPC category (see worker/categories.py).
+-- Written by worker/topics.py: 8 areas (division = 'Category', slug 'cat-*')
+-- and one topic per Codeforces tag (division = 'Topic'), whose parent_id and
+-- category_slug both point at its area.
 create table if not exists topics (
   id            bigserial primary key,
   slug          text unique not null,
@@ -37,7 +37,7 @@ create table if not exists topics (
   category_slug text
 );
 
--- Seeded from usaco.guide curated lists + CF problemset.
+-- Seeded from the CF problemset; syncs add anything it lacks.
 -- 'active' = usable by the recommender (v1: CF-linked only; Kattis rows kept inactive).
 create table if not exists problem_catalog (
   id               bigserial primary key,
@@ -48,7 +48,7 @@ create table if not exists problem_catalog (
   contest_id       int,                               -- CF contest, for full-set lookups
   rating           int,                               -- CF difficulty, nullable
   tags             text[] not null default '{}',
-  difficulty_label text,                              -- usaco.guide Very Easy..Very Hard
+  difficulty_label text,                              -- unused; was usaco.guide's label
   kattis_difficulty real,                             -- Kattis 1.0..9.9 scale
 
   active           boolean not null default true,
@@ -58,6 +58,8 @@ create table if not exists problem_catalog (
 create table if not exists problem_topics (
   problem_id bigint not null references problem_catalog(id) on delete cascade,
   topic_id   bigint not null references topics(id) on delete cascade,
+  -- Only 'cf_tag' is written now; 'usaco_guide' stays legal so this file still
+  -- describes databases created before the switch.
   origin     text not null check (origin in ('usaco_guide', 'cf_tag')),
   primary key (problem_id, topic_id, origin)
 );

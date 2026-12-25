@@ -61,8 +61,8 @@ export type CategoryMastery = {
   recent_solve_count: number | null;
   last_practiced_at: string | null;
   last_activity_at: string | null;
-  module_count: number;
-  stale_modules: number;
+  topic_count: number;
+  stale_topics: number;
 };
 
 export async function getCategories(userId: number): Promise<CategoryMastery[]> {
@@ -72,11 +72,11 @@ export async function getCategories(userId: number): Promise<CategoryMastery[]> 
             m.solved_count, m.recent_solve_count, m.last_practiced_at,
             m.last_activity_at,
             (select count(*) from topics t where t.category_slug = c.slug)::int
-              as module_count,
+              as topic_count,
             (select count(*) from topics t
               join topic_mastery tm on tm.topic_id = t.id and tm.user_id = $1
               where t.category_slug = c.slug and tm.stale and tm.solved_count >= 3)::int
-              as stale_modules
+              as stale_topics
      from topics c
      left join topic_mastery m on m.topic_id = c.id and m.user_id = $1
      where c.division = 'Category'
@@ -85,15 +85,13 @@ export async function getCategories(userId: number): Promise<CategoryMastery[]> 
   );
 }
 
-export type CategoryModule = MapTopic & { division: string };
-
-// A category's member modules with their mastery, for the tier ladder.
-export async function getCategoryModules(
+// The topics (Codeforces tags) inside one category, with their mastery.
+export async function getCategoryTopics(
   userId: number,
   catSlug: string,
-): Promise<CategoryModule[]> {
-  return q<CategoryModule>(
-    `select t.id, t.slug, t.name, t.division, ch.name as chapter,
+): Promise<MapTopic[]> {
+  return q<MapTopic>(
+    `select t.id, t.slug, t.name, ch.name as chapter,
             m.score, m.rating_estimate, m.confidence, m.trend, m.stale,
             m.solved_count, m.last_practiced_at
      from topics t
@@ -101,8 +99,7 @@ export async function getCategoryModules(
      left join topic_mastery m on m.topic_id = t.id and m.user_id = $1
      where t.category_slug = $2
        and exists (select 1 from problem_topics pt where pt.topic_id = t.id)
-     order by case t.division when 'Bronze' then 0 when 'Silver' then 1
-              when 'Gold' then 2 when 'Platinum' then 3 else 4 end, t.ordering`,
+     order by t.ordering`,
     [userId, catSlug],
   );
 }
@@ -224,7 +221,6 @@ export async function getActivityStrip(userId: number): Promise<DayActivity[]> {
 }
 
 export type ReviewItem = MapTopic & {
-  division: string;
   reason: "weak" | "stale" | "weak+stale";
   mistakes_30d: number;
 };
@@ -241,7 +237,7 @@ export async function getNeedsReview(userId: number, limit = 6): Promise<ReviewI
        where mi.created_at > now() - interval '30 days'
        group by pt.topic_id
      )
-     select t.id, t.slug, t.name, t.division, ch.name as chapter,
+     select t.id, t.slug, t.name, ch.name as chapter,
             m.score, m.rating_estimate, m.confidence, m.trend, m.stale,
             m.solved_count, m.last_practiced_at,
             coalesce(mt.n, 0) as mistakes_30d,
@@ -251,7 +247,7 @@ export async function getNeedsReview(userId: number, limit = 6): Promise<ReviewI
      join topics t on t.id = m.topic_id and t.parent_id is not null
      join topics ch on ch.id = t.parent_id
      left join mistake_topics mt on mt.topic_id = t.id
-     where m.user_id = $1 and t.division <> 'General'
+     where m.user_id = $1
        and ((m.score < 40 and m.confidence >= 0.25) or (m.stale and m.solved_count >= 3))
      order by (case when m.score < 40 then 40 - m.score else 0 end)
               + (case when m.stale then 20 else 0 end)
@@ -411,12 +407,10 @@ export type CatalogProblem = {
   title: string;
   url: string;
   rating: number | null;
-  difficulty_label: string | null;
-  curated: boolean;
 };
 
-// Unsolved active CF problems in a topic (module: its own; chapter: children
-// too), curated first, closest to the just-above-mastery target.
+// Unsolved active CF problems in a topic (a category: all of its topics),
+// closest to the just-above-mastery target.
 export async function getUnsolvedInTopic(
   userId: number,
   topicId: number,
@@ -424,8 +418,7 @@ export async function getUnsolvedInTopic(
   limit = 12,
 ): Promise<CatalogProblem[]> {
   return q<CatalogProblem>(
-    `select p.id, p.external_id, p.title, p.url, p.rating, p.difficulty_label,
-            bool_or(pt.origin = 'usaco_guide') as curated
+    `select p.id, p.external_id, p.title, p.url, p.rating
      from problem_catalog p
      join problem_topics pt on pt.problem_id = p.id
      where pt.topic_id in (
@@ -437,8 +430,7 @@ export async function getUnsolvedInTopic(
        and not exists (select 1 from submissions s
                        where s.user_id = $1 and s.problem_id = p.id and s.verdict = 'OK')
      group by p.id
-     order by bool_or(pt.origin = 'usaco_guide') desc,
-              abs(coalesce(p.rating, 0) - $3) asc
+     order by abs(coalesce(p.rating, 0) - $3) asc
      limit $4`,
     [userId, topicId, targetRating, limit],
   );
@@ -455,9 +447,9 @@ export type Recommendation = CatalogProblem & {
 };
 
 // The topic grind recommender (§ milestone 5): unsolved problems in the topic,
-// rating in a just-above-mastery band, curated (usaco.guide) first, closest to
-// target. When no topic is given, the topic itself is chosen by need: weak or
-// stale first, weighted by where recent mistakes concentrate.
+// rating in a just-above-mastery band, closest to target. When no topic is
+// given, the topic itself is chosen by need: weak or stale first, weighted by
+// where recent mistakes concentrate.
 export async function recommend(
   userId: number,
   topicSlug: string | null,
@@ -482,7 +474,7 @@ export async function recommend(
       const top = await one<{ slug: string; name: string }>(
         `select t.slug, t.name from topic_mastery m
          join topics t on t.id = m.topic_id and t.parent_id is not null
-         where m.user_id = $1 and t.division <> 'General'
+         where m.user_id = $1
          order by m.last_practiced_at asc nulls first limit 1`,
         [userId],
       );
@@ -504,8 +496,7 @@ export async function recommend(
          (select coalesce(cf_rating, 1200) from users where id = $1)
        )::int as est
      ), cands as (
-       select p.id, p.external_id, p.title, p.url, p.rating, p.difficulty_label,
-              p.tags, bool_or(pt.origin = 'usaco_guide') as curated
+       select p.id, p.external_id, p.title, p.url, p.rating, p.tags
        from problem_catalog p
        join problem_topics pt on pt.problem_id = p.id
        where pt.topic_id in (
@@ -522,8 +513,7 @@ export async function recommend(
      from cands c, topic t
      where c.rating between (select est from target) - 100
                         and (select est from target) + 300
-     order by c.curated desc,
-              abs(c.rating - ((select est from target) + 150)),
+     order by abs(c.rating - ((select est from target) + 150)),
               c.external_id desc
      limit 1 offset $3`,
     [userId, slug, skip],
@@ -538,12 +528,11 @@ export async function recommend(
   return row;
 }
 
-// Module topics for the solve view's topic picker, grouped by category
+// Topics for the solve view's topic picker, grouped by category
 // client-side (each category also gets an "all of it" option).
 export type PickerTopic = {
   slug: string;
   name: string;
-  division: string;
   category_slug: string | null;
   score: number | null;
   stale: boolean | null;
@@ -551,7 +540,7 @@ export type PickerTopic = {
 
 export async function getPickerTopics(userId: number): Promise<PickerTopic[]> {
   return q<PickerTopic>(
-    `select t.slug, t.name, t.division, t.category_slug, m.score, m.stale
+    `select t.slug, t.name, t.category_slug, m.score, m.stale
      from topics t
      left join topic_mastery m on m.topic_id = t.id and m.user_id = $1
      where t.category_slug is not null
@@ -559,9 +548,7 @@ export async function getPickerTopics(userId: number): Promise<PickerTopic[]> {
                    where pt.topic_id = t.id
                      and exists (select 1 from problem_catalog p
                                  where p.id = pt.problem_id and p.active))
-     order by case t.division when 'Bronze' then 1 when 'Silver' then 2
-              when 'Gold' then 3 when 'Platinum' then 4 else 5 end,
-              t.ordering`,
+     order by t.ordering`,
     [userId],
   );
 }

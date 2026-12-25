@@ -17,8 +17,8 @@ solved to get there, with the measurements — see **[PROJECT.md](PROJECT.md)**.
   passive full-history mirror + attempt reconciliation
   ([sync.py](worker/sync.py)), the ability model
   ([estimator.py](worker/estimator.py)) and mastery assembly
-  ([mastery.py](worker/mastery.py)), and the usaco.guide / CF problemset /
-  Kattis-ICPC seeds. Re-syncs every user on an interval.
+  ([mastery.py](worker/mastery.py)), the topic tree
+  ([topics.py](worker/topics.py)), and the CF problemset / Kattis-ICPC seeds. Re-syncs every user on an interval.
 - **`db/schema.sql`** — Postgres. The spine: objective `submissions`
   (judge-mirrored) and subjective `attempts`/`mistakes` (user-supplied) are
   separate tables, reconciled by problem + time window. Multi-tenant from day
@@ -27,7 +27,7 @@ solved to get there, with the measurements — see **[PROJECT.md](PROJECT.md)**.
 ## Run it
 
 Prereqs: Node + pnpm, Python + [uv](https://docs.astral.sh/uv/), Docker (for
-Postgres), `node` on PATH (the usaco.guide seed evaluates `ordering.ts`).
+Postgres).
 
 ```sh
 pnpm install
@@ -36,7 +36,7 @@ pnpm db:schema   # apply db/schema.sql to the Docker Postgres above
 pnpm db:migrate  # only for a database created before a schema change
                  # (deploying? `DATABASE_URL=… pnpm db:deploy` does both, over
                  #  the network, without needing psql installed)
-pnpm seed        # topics + curated problems from usaco.guide, then CF problemset
+pnpm seed        # topics + the full CF problemset
 pnpm seed:icpc   # ICPC contest sets from open.kattis.com (~6 min, polite crawl)
 pnpm dev:all     # worker (:8787) + Next app (:3000) together
 ```
@@ -60,9 +60,15 @@ DEPLOY.md has the diagnosis and the verified Railway runbook.
 ## How the numbers work
 
 - **Taxonomy**: 8 canonical ICPC categories (Fundamentals, Data Structures,
-  Graphs, DP, Math, Strings, Geometry, Flows & Matchings). Every usaco.guide
-  module maps into one, with its division as the tier (Bronze=Basics …
-  Advanced=Expert). Mapping lives in [categories.py](worker/categories.py).
+  Graphs, DP, Math, Strings, Geometry, Flows & Matchings). Under
+  them sits one topic per Codeforces tag; the list lives in
+  [topics.py](worker/topics.py). Tags are the only topic source, so a topic
+  claims no more precision than its tag has ("DP", not "knapsack"), and
+  difficulty comes from a problem's rating rather than from a tier. A problem
+  with several tags counts in each of their topics. The worker writes the tree
+  the first time it syncs, and converts a database that still holds the older
+  usaco.guide tree: area scores stay visible until each member's next sync
+  refits them.
 - **Estimate** = a fitted ability, not an average. A Codeforces rating is
   *defined* as the level at which you solve a problem 50% of the time, so
   ability is recovered by maximum-a-posteriori fit under the Rasch / 1-PL IRT
@@ -99,8 +105,7 @@ DEPLOY.md has the diagnosis and the verified Railway runbook.
   timestamps for submissions inside the session window are the source of
   truth; you only ever supply the start time and the mistake tags.
 - **Recommendations** = unsolved problems in the target topic, rated just
-  above your topic estimate, curated (usaco.guide) picks first. With no topic
-  chosen, weak/stale topics (weighted by recent mistake concentration) pick
+  above your topic estimate, closest first. With no topic chosen, weak/stale topics (weighted by recent mistake concentration) pick
   the topic.
 
 ## Guild: one club, and who holds what

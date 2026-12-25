@@ -245,7 +245,7 @@ def recompute_user(conn: psycopg.Connection, user_id: int) -> int:
             conn.commit()
             return 0
 
-        # Problems -> module topics (curated + cf_tag origins).
+        # Problems -> topics, one per Codeforces tag.
         cur.execute(
             """select distinct pt.topic_id, pt.problem_id from problem_topics pt
                where pt.problem_id = any(%s)""",
@@ -255,21 +255,12 @@ def recompute_user(conn: psycopg.Connection, user_id: int) -> int:
         for r in cur.fetchall():
             topic_problems.setdefault(r["topic_id"], set()).add(r["problem_id"])
 
-        # Chapters aggregate their children; categories aggregate every module
-        # carrying their category_slug.
-        cur.execute(
-            """select t.id, t.parent_id, c.id as category_id
-               from topics t
-               left join topics c on c.slug = t.category_slug
-               where t.parent_id is not null"""
-        )
+        # An area is the union of its topics' problems.
+        cur.execute("select id, parent_id from topics where parent_id is not null")
         for r in cur.fetchall():
             child_set = topic_problems.get(r["id"])
-            if not child_set:
-                continue
-            topic_problems.setdefault(r["parent_id"], set()).update(child_set)
-            if r["category_id"] is not None:
-                topic_problems.setdefault(r["category_id"], set()).update(child_set)
+            if child_set:
+                topic_problems.setdefault(r["parent_id"], set()).update(child_set)
 
         written = 0
         for topic_id, problem_ids in topic_problems.items():

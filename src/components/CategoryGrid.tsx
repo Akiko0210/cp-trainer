@@ -79,11 +79,11 @@ export default function CategoryGrid({
               />
             </div>
 
-            {c.stale_modules > 0 && (
+            {c.stale_topics > 0 && (
               <div className="mt-2 text-[11px] text-muted">
-                {c.stale_modules === 1
+                {c.stale_topics === 1
                   ? "1 topic needs review"
-                  : `${c.stale_modules} topics need review`}
+                  : `${c.stale_topics} topics need review`}
               </div>
             )}
 

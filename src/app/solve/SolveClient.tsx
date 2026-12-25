@@ -5,7 +5,7 @@ import { Toasts, useToasts } from "@/components/Toast";
 import Select from "@/components/Select";
 import { Card, Label, VerdictBadge } from "@/components/ui";
 import type { OpenAttempt, PickerTopic, Recommendation } from "@/lib/queries";
-import { CATEGORIES, fmtDuration, MISTAKE_TAGS, TIERS } from "@/lib/taxonomy";
+import { CATEGORIES, fmtDuration, MISTAKE_TAGS } from "@/lib/taxonomy";
 
 /*
   The solve loop: pick topic -> get one recommended problem -> Start problem
@@ -162,8 +162,8 @@ export default function SolveClient({
     setPhase("pick");
   }
 
-  // Picker: one optgroup per category — "all of it" first, then its modules
-  // in tier order (they arrive division-sorted from the server).
+  // Picker: one optgroup per category — "all of it" first, then its topics
+  // in the order the server sends them.
   const byCategory = groupBy(topics, (t) => t.category_slug ?? "");
 
   return (
@@ -208,7 +208,7 @@ export default function SolveClient({
                       { value: `cat-${c.slug}`, label: `All of ${c.name}` },
                       ...(byCategory[`cat-${c.slug}`] ?? []).map((t) => ({
                         value: t.slug,
-                        label: `${t.name} · ${TIERS[t.division]?.label ?? t.division}`,
+                        label: t.name,
                         hint:
                           (t.score != null ? String(Math.round(t.score)) : "") +
                           (t.stale ? " review" : ""),
@@ -235,12 +235,6 @@ export default function SolveClient({
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
                       <span>{rec.topic_name}</span>
-                      {rec.curated && (
-                        <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent-dk">
-                          curated
-                        </span>
-                      )}
-                      {rec.difficulty_label && <span>{rec.difficulty_label}</span>}
                     </div>
                     <p className="mt-2.5 text-[13px] leading-relaxed text-muted">
                       {rec.why}

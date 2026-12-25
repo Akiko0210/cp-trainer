@@ -22,7 +22,7 @@ import psycopg
 
 import cf_api
 import mastery
-from seed_cf import CF_TAG_TO_MODULE, tag_topic_ids
+from seed_cf import tag_topic_ids
 
 log = logging.getLogger("sync")
 
@@ -149,7 +149,7 @@ def upsert_problem(cur, prob: dict) -> int | None:
 
 
 def link_cf_tags(cur, problem_id: int, tags: list[str], topic_ids: dict) -> None:
-    """cf_tag-origin supplement: map CF tags to module topics (volume signal)."""
+    """Link a problem to the topic of each of its CF tags."""
     pairs = {(problem_id, topic_ids[t]) for t in tags if topic_ids.get(t)}
     if pairs:
         link_cf_tags_batch(cur, pairs)

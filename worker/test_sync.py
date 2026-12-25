@@ -203,14 +203,6 @@ def setup(conn) -> int:
         )
         user_id = cur.fetchone()["id"]
 
-        # Every slug the mapping names, so tag_topic_ids doesn't warn about the
-        # ones this fixture happens not to use.
-        for slug in sorted(set(seed_cf.CF_TAG_TO_MODULE.values())):
-            cur.execute(
-                "insert into topics (slug, name) values (%s, %s)"
-                " on conflict (slug) do nothing",
-                (slug, slug),
-            )
     conn.commit()
     seed_cf._cache = None  # the tag->topic map is cached per process
     return user_id

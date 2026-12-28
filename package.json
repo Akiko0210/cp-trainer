@@ -9,6 +9,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:arena": "node --import ./tests/support/register.mjs --test tests/arena/*.test.mjs",
+    "test:auth": "node --import ./tests/support/register.mjs --test tests/auth/*.test.mjs",
     "test:bootcamp": "node --import ./tests/support/register.mjs --test tests/bootcamp/*.test.mjs",
     "test:icpc": "node --import ./tests/support/register.mjs --test tests/icpc/*.test.mjs",
     "test:techniques": "node --import ./tests/support/register.mjs --test tests/techniques/*.test.mjs",

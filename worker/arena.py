@@ -1,45 +1,55 @@
 """Fast solve detection for the arena: duels (classic and bullet), guild
-contests, and battles.
+contests, battles, and Bootcamp's Codeforces rounds.
 
 The scheduler mirrors everyone every 30 minutes, which is uselessly slow for
-"whoever solves it first wins". This loop watches only the people currently in
-a live race — an active duel, contest, or battle *match* — one newest-page
-user.status fetch per person per pass, through the same rate-limited queue as
-everything else. So a duel adds two polite requests every pass, not a second
-traffic stream; a battle adds two per match in progress, and nobody queued or
-idle costs a request at all.
+"whoever solves it first wins". While something is being raced, this loop asks
+Codeforces ONE question over and over: the last 1,000 submissions on the whole
+site (problemset.recentStatus). Our players are picked out of that list here.
+So a race costs the same with 2 players or 500, and adding players never makes
+anyone wait longer.
+
+A look goes out every ARENA_POLL_SECONDS, measured start to start. The default
+is the gap cf_api.py keeps anyway, so nothing can go faster. That lock is first
+come, first served, which makes a look and the regular sync take turns.
+
+What a look has already saved is remembered as (user, submission) -> verdict,
+and only for as long as the submission is on the list. A new submission or a
+changed verdict (judging -> OK) is written; everything else costs nothing. A
+restart forgets it all and writes the list again, which the upsert makes free
+of consequence.
+
+The list can have a hole in it: the worker was down, or a huge contest pushed
+more than 1,000 submissions through between two looks. A racer whose time since
+the last look isn't covered is asked about directly, once. So is someone whose
+submission left the list before its verdict arrived. One person per look, so
+that looks keep going out.
 
 Dormancy is the design constraint, not an optimisation: a scale-to-zero
-database bills on "is anything connected", and an always-on poll would keep it
-awake around the clock for a feature nobody is using at 4am. So the loop has
-three states:
+database bills on "is anything connected". So no connection is held between
+looks. The database is used to load who is racing (at the start, on a poke, and
+when a start or a bell is due) and to save something new. While somebody has
+the app open their live stream keeps it awake anyway, so only then is the
+roster also refreshed every minute. The loop has three states:
 
-  * live     — something is being raced: poll, settle, sleep a few seconds.
-  * dormant  — nothing is being raced, but a battle is scheduled or an active
-               battle has nobody in a match: hold NO connection and sleep
-               until the next moment the clock matters (a start, a bell) or
-               until the app pokes (someone queued, a battle was created,
-               cancelled or started early).
+  * live     — something is being raced: look, save if there is news, repeat.
+  * dormant  — nothing is being raced, but something is scheduled: sleep until
+               the next moment the clock matters (a start, a bell) or until the
+               app pokes (someone queued, a battle was created, cancelled or
+               started early).
   * parked   — nothing at all: the task ends; the next poke restarts it.
+
+A marathon lasts a week, so it is live only while somebody in its guild has the
+app open. Coming back to the app pokes the loop, and names who came back: if
+they were away longer than the list reaches, they are asked about directly.
+Everyone else's solves arrive with the regular mirror.
 
 The Next app POSTs /arena/poke on every one of those events; a worker restart
 recovers because app.py pokes once at boot.
 
-Bullet duels tighten the sleep (ARENA_BULLET_POLL_SECONDS) because a
-five-minute race can't wait ten seconds between looks — but the floor is the
-CF lock, 2.2s per watched player per pass, and nothing here can go under it.
-Bullet players are polled first so the tighter cadence is honoured before a
-big battle's field.
-
-An open round (Bootcamp's 5-hour formats) has no registration, so anybody in the
-guild may be about to enter it. Those members are looked at one per pass, in
-turn, after everyone who is racing; once their first submission enters them they
-are polled like anyone else.
-
 Submissions are written through sync.write_page — the same batched, idempotent
 upsert the mirror uses — and NEVER touch sync_state: the cursor only advances
-on a complete walk (see sync._persist_cursor), and a newest-page peek is
-exactly the incomplete walk that rule exists for.
+on a complete walk (see sync._persist_cursor), and a look at the newest
+submissions is exactly the incomplete walk that rule exists for.
 
 Every decision is SQL. Winners are read off the judge's own clock
 (submitted_at, tie-broken by CF submission id), never off when this loop
@@ -52,9 +62,11 @@ exactly one matchmaker.
 import asyncio
 import logging
 import os
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+import broadcast
 import cf_api
 import db
 import sync
@@ -62,43 +74,73 @@ from seed_cf import tag_topic_ids
 
 log = logging.getLogger("arena")
 
-POLL_INTERVAL_S = float(os.environ.get("ARENA_POLL_SECONDS", "10"))
-# While a bullet duel is live. Trims only the sleep between passes; each pass
-# still spends 2.2s per watched player on the CF lock.
-BULLET_POLL_INTERVAL_S = float(os.environ.get("ARENA_BULLET_POLL_SECONDS", "2"))
+POLL_INTERVAL_S = float(os.environ.get("ARENA_POLL_SECONDS", "2.2"))
+# After Codeforces refuses a call for coming too fast, look this often for a while.
+SLOW_INTERVAL_S = 4.0
+SLOW_FOR_S = 300
+# The most Codeforces gives in one answer. A smaller list is no faster.
+LIST_SIZE = 1000
+# When one person is asked about directly.
+PAGE_SIZE = 100
+# How stale the roster may get while somebody has the app open.
+ROSTER_S = 60
+RETRY_S = 5.0
+MAX_RETRY_S = 60.0
+# Looks for a verdict that left the list before giving up. The mirror finds it.
+VERDICT_TRIES = 20
 # A dormant loop re-evaluates at least this often, in case a poke was lost
 # (the worker was restarting while a battle was being created).
 MAX_PARK_S = 6 * 3600
-# Newest page only. A duel or contest submission is by definition seconds old;
-# anything deeper is the scheduler's job.
-PAGE_SIZE = 25
-
 _task: asyncio.Task | None = None
 # Set by poke(); the loop waits on it — dormant until the next clock event,
-# live between passes — so a queue click or a "check now" is acted on now.
+# live between looks — so a queue click or a "check now" is acted on now.
 _wake = asyncio.Event()
-# Players a poke asked to have polled first in the next pass. Drained at the
-# top of that pass.
+# People a poke named. Asked about directly if the list doesn't reach back to
+# the last time they were covered.
 _first: set[int] = set()
-# The last member looked at who could still enter an open round.
-_last_candidate = 0
 
 
 @dataclass
-class Status:
-    """What one pass found: is anything being raced, is any of it bullet, and
-    when is the next moment the clock matters if nothing is."""
+class Player:
+    id: int
+    handle: str
+    # When what they're in began, as Codeforces counts time. None for someone
+    # who isn't racing the clock (a marathon) and is asked about only by name.
+    since: float | None
 
-    live: bool
-    bullet: bool
-    next_wake: datetime | None
+
+@dataclass
+class Roster:
+    """What the database said last time: is anything being raced, by whom, and
+    when is the next moment the clock matters."""
+
+    live: bool = False
+    # Something other than a marathon is on, so it goes on with nobody watching.
+    racing: bool = False
+    next_wake: datetime | None = None
+    players: list[Player] = field(default_factory=list)
+
+
+@dataclass
+class Memory:
+    """What earlier looks established. Lost on a restart, at no cost but work."""
+
+    # (user, submission) -> the verdict last saved.
+    saved: dict[tuple[int, int], str | None] = field(default_factory=dict)
+    # (user, handle) -> the time up to which nothing of theirs can be missing.
+    covered: dict[tuple[int, str], float] = field(default_factory=dict)
+    # Left the list unjudged -> times asked about since. Next to ask comes first.
+    unjudged: dict[tuple[int, int], int] = field(default_factory=dict)
+
+
+_memory = Memory()
 
 
 def poke(first: int | None = None) -> bool:
     """Ensure the loop is running and make it re-evaluate now — a dormant
-    loop wakes, a live one skips the rest of its sleep. `first` is a user to
-    poll ahead of the field in that pass. Returns True if this call started
-    the loop."""
+    loop wakes, a live one skips the rest of its sleep. `first` is a user who
+    wants to be sure nothing of theirs is missing. Returns True if this call
+    started the loop."""
     global _task
     if first is not None:
         _first.add(int(first))
@@ -118,51 +160,205 @@ def shutdown() -> None:
 
 async def _loop() -> None:
     log.info("arena loop up")
-    try:
-        while True:
-            # Cleared before the pass, so a poke that lands during it is not
-            # lost: the wait below returns immediately and we go again.
-            _wake.clear()
-            with db.connect() as conn:
-                st = await _pass(conn)
-            if st.live:
-                # Interruptible: a poke during the sleep ends it. The CF lock
-                # still meters every call, so a hammered poke costs at most
-                # back-to-back passes at 2.2s per watched player.
-                try:
-                    await asyncio.wait_for(
-                        _wake.wait(),
-                        timeout=BULLET_POLL_INTERVAL_S if st.bullet else POLL_INTERVAL_S,
-                    )
-                except TimeoutError:
-                    pass
+    roster: Roster | None = None  # None: ask the database before anything else
+    loaded = 0.0
+    retry = RETRY_S
+    while True:
+        try:
+            if roster is None or _due(roster, loaded):
+                # Cleared before the read, so a poke that lands during it is not
+                # lost: the waits below return immediately and we go again.
+                _wake.clear()
+                roster = await asyncio.to_thread(_load, _viewers())
+                loaded = time.monotonic()
+            if not roster.live:
+                if roster.next_wake is None and not _wake.is_set():
+                    log.info("arena idle — loop parked, database may sleep")
+                    return
+                await _doze(roster.next_wake)
+                roster = None
                 continue
-            if st.next_wake is None:
-                log.info("arena idle — loop parked, database may sleep")
-                return
-            wait = (st.next_wake - datetime.now(timezone.utc)).total_seconds()
-            # Never a tight loop: the sweep has just run, so a wake in the
-            # past means clock skew, not work to do.
-            wait = min(MAX_PARK_S, max(1.0, wait))
-            log.info(
-                "arena dormant for %.0fs (until %s) — no connection held",
-                wait,
-                st.next_wake.isoformat(timespec="seconds"),
+
+            began = time.monotonic()
+            news = await _look(roster)
+            if news:
+                roster = await asyncio.to_thread(_save, roster, news, _viewers())
+                loaded = time.monotonic()
+                # Only now: a write that failed is found again by the next look.
+                for uid, subs in news.items():
+                    for s in subs:
+                        _memory.saved[(uid, s["id"])] = s.get("verdict")
+            retry = RETRY_S
+            # Interruptible: a poke ends it. The CF lock still meters every
+            # call, so a hammered poke can't make this any faster.
+            await _wait(began + _interval() - time.monotonic())
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # Dying here would leave a duel that looks live and never resolves.
+            log.exception("arena pass failed; trying again in %.0fs", retry)
+            await _wait(retry)
+            retry = min(retry * 2, MAX_RETRY_S)
+            roster = None
+
+
+def _viewers() -> set[int]:
+    return broadcast.broadcaster.viewers()
+
+
+def _due(roster: Roster, loaded: float) -> bool:
+    """Is it time to ask the database again who is racing?"""
+    if _wake.is_set():
+        return True
+    if roster.next_wake is not None and datetime.now(timezone.utc) >= roster.next_wake:
+        return True
+    if _viewers():
+        return time.monotonic() - loaded >= ROSTER_S
+    # The last person watching a marathon left.
+    return not roster.racing
+
+
+def _interval() -> float:
+    refused = cf_api.last_refused
+    if refused is not None and time.monotonic() - refused < SLOW_FOR_S:
+        return max(SLOW_INTERVAL_S, POLL_INTERVAL_S)
+    return POLL_INTERVAL_S
+
+
+async def _wait(seconds: float) -> None:
+    if seconds <= 0:
+        return
+    try:
+        await asyncio.wait_for(_wake.wait(), timeout=seconds)
+    except TimeoutError:
+        pass
+
+
+async def _doze(until: datetime | None) -> None:
+    if until is None:
+        return
+    # Never a tight loop: the sweep has just run, so a wake in the past means
+    # clock skew, not work to do.
+    seconds = (until - datetime.now(timezone.utc)).total_seconds()
+    seconds = min(MAX_PARK_S, max(1.0, seconds))
+    log.info(
+        "arena dormant for %.0fs (until %s) — no connection held",
+        seconds,
+        until.isoformat(timespec="seconds"),
+    )
+    await _wait(seconds)
+
+
+async def _look(roster: Roster) -> dict[int, list[dict]]:
+    """Read the site's newest submissions. Returns what isn't saved yet, by user."""
+    asked = _first.copy()
+    recent = await cf_api.call("problemset.recentStatus", count=LIST_SIZE)
+    if not recent:
+        return {}
+    oldest = min(s["creationTimeSeconds"] for s in recent)
+    newest = max(s["creationTimeSeconds"] for s in recent)
+    found: dict[int, list[dict]] = {p.id: [] for p in roster.players}
+    by_handle: dict[str, list[int]] = {}
+    for p in roster.players:
+        by_handle.setdefault(p.handle.lower(), []).append(p.id)
+    for s in recent:
+        # Two of ours can share one submission: a Codeforces team.
+        for m in (s.get("author") or {}).get("members", []):
+            for uid in by_handle.get(m.get("handle", "").lower(), ()):
+                found[uid].append(s)
+
+    listed = {(uid, s["id"]) for uid, subs in found.items() for s in subs}
+    watched = set(found)
+    for key in [k for k in _memory.saved if k not in listed]:
+        if key[0] in watched and _memory.saved[key] in (None, "TESTING"):
+            _memory.unjudged.setdefault(key, 0)
+        else:
+            del _memory.saved[key]
+            _memory.unjudged.pop(key, None)
+
+    direct = []
+    for p in roster.players:
+        key = (p.id, p.handle.lower())
+        upto = _memory.covered.get(key, p.since)
+        if p.since is not None and upto is not None:
+            # A racer who joined later than the last look has nothing older to find.
+            upto = max(upto, p.since)
+        if upto is not None and upto >= oldest:
+            _memory.covered[key] = newest
+        elif p.since is not None or p.id in asked:
+            direct.append(p)
+    waiting = next(
+        (k for k, tries in _memory.unjudged.items() if k[0] in watched and tries < VERDICT_TRIES),
+        None,
+    )
+    if waiting is not None:
+        direct += [p for p in roster.players if p.id == waiting[0]]
+    direct.sort(key=lambda p: p.id not in asked)
+
+    # One per look. A restart in the middle of a big contest leaves everybody to
+    # ask about, and new submissions shouldn't wait for that.
+    for p in direct[:1]:
+        try:
+            subs = await cf_api.call(
+                "user.status", handle=p.handle, **{"from": 1, "count": PAGE_SIZE}
             )
-            try:
-                await asyncio.wait_for(_wake.wait(), timeout=wait)
-            except TimeoutError:
-                pass
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        # The next poke (accept/start/queue/boot) restarts it; dying silently
-        # would leave a duel that looks live and never resolves.
-        log.exception("arena loop died; it will restart on the next poke")
+        except cf_api.CFError as e:
+            # No such handle: a renamed account. Asking again won't change that.
+            log.warning("arena can't check %s: %s", p.handle, e)
+            subs = []
+        except Exception:
+            # Codeforces hiccuped. Not covered, so the next look tries again.
+            log.exception("arena check failed for %s", p.handle)
+            continue
+        found[p.id].extend(subs)
+        _memory.covered[(p.id, p.handle.lower())] = newest
+        direct.remove(p)
+        for key in [k for k in _memory.unjudged if k[0] == p.id]:
+            tries = _memory.unjudged.pop(key) + 1
+            now = next((s for s in subs if s["id"] == key[1]), None)
+            if now is None:
+                del _memory.saved[key]
+            elif now.get("verdict") in (None, "TESTING"):
+                _memory.unjudged[key] = tries  # to the back of the line
+    # Whoever is still to be asked about keeps their place.
+    _first.difference_update(asked - {p.id for p in direct})
+
+    news = {
+        uid: [
+            s for s in subs
+            if (uid, s["id"]) not in _memory.saved
+            or _memory.saved[(uid, s["id"])] != s.get("verdict")
+        ]
+        for uid, subs in found.items()
+    }
+    return {uid: subs for uid, subs in news.items() if subs}
 
 
-async def _pass(conn) -> Status:
-    """One sweep + matchmake + poll + settle. Returns what to do next."""
+def _load(viewers: set[int]) -> Roster:
+    with db.connect() as conn:
+        return _refresh(conn, viewers)
+
+
+def _save(roster: Roster, news: dict[int, list[dict]], viewers: set[int]) -> Roster:
+    """Write what a look found, settle what it decided, and load what follows
+    from that (the next match, a race that is over)."""
+    with db.connect() as conn:
+        topic_ids = tag_topic_ids(conn)
+        with conn.cursor() as cur:
+            for p in roster.players:
+                # The roster can be a minute old. Unlinking a handle empties that
+                # person's mirror, and this must not fill it again.
+                if p.id in news and sync._still_bound(cur, p.id, p.handle):
+                    sync.write_page(cur, p.id, news[p.id], topic_ids)
+        conn.commit()
+        _settle_duels(conn)
+        _settle_bullet(conn)
+        _settle_battles(conn)
+        return _refresh(conn, viewers)
+
+
+def _refresh(conn, viewers: set[int]) -> Roster:
+    """Everything the clock decides, then who is racing now."""
     with conn.cursor() as cur:
         cur.execute("""
             select distinct r.guild_id from camp_rounds r where repeat_weekly
@@ -179,122 +375,98 @@ async def _pass(conn) -> Status:
     _sweep(conn)
     # After the sweep: a battle that just went active has everyone queued.
     _matchmake(conn)
-
-    watchers = _watchers(conn)
-    if _first:
-        # Whoever asked to be checked goes first; the rest keep their order.
-        asked = _first.copy()
-        _first.clear()
-        watchers.sort(key=lambda w: 0 if w["id"] in asked else 1)
-    watchers += _candidate(conn)
-    if watchers:
-        topic_ids = tag_topic_ids(conn)
-        for w in watchers:
-            try:
-                subs = await cf_api.call(
-                    "user.status", handle=w["cf_handle"], **{"from": 1, "count": PAGE_SIZE}
-                )
-            except Exception:
-                # One handle failing (CF hiccup, renamed account) must not
-                # stall the rest of the field.
-                log.exception("arena poll failed for %s", w["cf_handle"])
-                continue
-            with conn.cursor() as cur:
-                if subs:
-                    sync.write_page(cur, w["id"], subs, topic_ids)
-            conn.commit()
-
-        _settle_duels(conn)
-        _settle_bullet(conn)
-        _settle_battles(conn)
-        # A match that just settled may have ended a closing battle, and a
-        # bullet duel may have run out of problems: land that now, not next
-        # pass.
-        _sweep(conn)
-
-    return _status(conn)
+    # A bullet duel the app started but never opened round one for.
+    _settle_bullet(conn)
+    roster = _status(conn, viewers)
+    if roster.live:
+        roster.players = _players(conn, viewers)
+    return roster
 
 
-def _watchers(conn) -> list[dict]:
-    """Everyone in a live race with a handle to poll. Bullet players first."""
+# Codeforces rounds in play, with a few minutes for the last verdicts. Anyone in
+# the guild may enter one by submitting, except a sprint, which registers.
+_ROUND_ON = """r.judge='cf' and not r.cancelled
+    and now()>=r.starts and now()<r.ends+interval '3 minutes'"""
+_WATCHED = """exists(select from guild_memberships v
+    where v.guild_id=r.guild_id and v.user_id=any(%(viewers)s))"""
+
+
+def _players(conn, viewers: set[int]) -> list[Player]:
+    """Everyone whose submission could matter right now, with a handle to find."""
     with conn.cursor() as cur:
         cur.execute(
-            """
-            select u.id, u.cf_handle,
-                   coalesce(bool_or(d.mode = 'bullet'), false) as bullet
-              from users u
-              left join duels d
-                on d.status = 'active' and u.id in (d.challenger_id, d.opponent_id)
-              left join guild_contest_players gp on gp.user_id = u.id
-              left join guild_contests c
-                on c.id = gp.contest_id and c.status = 'active'
-              left join battle_matches m
-                on m.status = 'active' and u.id in (m.a_id, m.b_id)
+            f"""
+            select u.id, u.cf_handle, extract(epoch from min(x.since))::float8 as since
+              from (
+                select unnest(array[challenger_id, opponent_id]) as uid, started_at as since
+                  from duels where status = 'active'
+                union all
+                select gp.user_id, c.started_at from guild_contest_players gp
+                  join guild_contests c on c.id = gp.contest_id and c.status = 'active'
+                union all
+                select unnest(array[a_id, b_id]), started_at
+                  from battle_matches where status = 'active'
+                union all
+                select cp.user_id, r.starts from camp_players cp
+                  join camp_rounds r on r.id = cp.round_id
+                  join guild_memberships gm on gm.guild_id = r.guild_id and gm.user_id = cp.user_id
+                  join users pu on pu.id = cp.user_id and lower(pu.cf_handle) = lower(cp.handle)
+                 where r.mode <> 'marathon' and {_ROUND_ON}
+                union all
+                select gm.user_id, null from guild_memberships gm
+                  join camp_rounds r on r.guild_id = gm.guild_id
+                 where {_ROUND_ON} and (r.mode in ('icpc', 'solo')
+                       or r.mode = 'marathon' and {_WATCHED})
+              ) x
+              join users u on u.id = x.uid
              where u.cf_handle is not null
-               and (d.id is not null or c.id is not null or m.id is not null or exists (
-                    select from camp_players cp join camp_rounds cr on cp.round_id=cr.id
-                    join guild_memberships gm on gm.guild_id=cr.guild_id and gm.user_id=cp.user_id
-                    where cp.user_id=u.id and lower(cp.handle)=lower(u.cf_handle)
-                      and cr.judge='cf' and cr.mode <> 'marathon' and not cr.cancelled
-                      and now()>=cr.starts and now()<cr.ends+interval '3 minutes'))
-             group by u.id, u.cf_handle
-             order by bullet desc, u.id
-            """
-        )
-        return cur.fetchall()
-
-
-def _candidate(conn) -> list[dict]:
-    """The next member, if any, who could enter a live round by submitting.
-
-    One per pass: polling a whole guild for five hours would slow every race
-    sharing the Codeforces lock."""
-    global _last_candidate
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            select u.id, u.cf_handle from users u
-             where u.cf_handle is not null and exists (
-                   select from camp_rounds r
-                   join guild_memberships m on m.guild_id=r.guild_id and m.user_id=u.id
-                   where r.judge='cf' and r.mode in ('icpc','solo') and not r.cancelled
-                     and now()>=r.starts and now()<r.ends+interval '3 minutes'
-                     and camp_eligible(r.id,u.id,least(now(),r.ends-interval '1 second')))
-             order by u.id<=%s, u.id limit 1
+             group by u.id, u.cf_handle order by u.id
             """,
-            (_last_candidate,),
+            {"viewers": list(viewers)},
         )
-        found = cur.fetchall()
-    if found:
-        _last_candidate = found[0]["id"]
-    return found
+        return [Player(r["id"], r["cf_handle"], r["since"]) for r in cur.fetchall()]
 
 
-def _status(conn) -> Status:
+def marathon_on(conn, user_id: int) -> bool:
+    """Is there a live Codeforces marathon in one of this user's guilds?"""
+    return conn.execute(
+        f"""select 1 from camp_rounds r where r.mode='marathon' and {_ROUND_ON}
+            and {_WATCHED} limit 1""",
+        {"viewers": [user_id]},
+    ).fetchone() is not None
+
+
+def _status(conn, viewers: set[int]) -> Roster:
     with conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             select
-              exists (select 1 from duels where status = 'active')            as duel,
-              exists (select 1 from duels
-                       where status = 'active' and mode = 'bullet')           as bullet,
-              (exists (select 1 from guild_contests where status = 'active')
-                or exists(select from camp_rounds where judge='cf' and mode<>'marathon'
-                 and not cancelled and now()>=starts and now()<ends+interval '3 minutes')) as contest,
-              exists (select 1 from battle_matches where status = 'active')   as match,
+              (exists (select 1 from duels where status = 'active')
+                or exists (select 1 from guild_contests where status = 'active')
+                or exists (select 1 from battle_matches where status = 'active')
+                or exists (select from camp_rounds r where r.mode <> 'marathon' and {_ROUND_ON})
+              ) as racing,
+              exists (select from camp_rounds r
+                       where r.mode = 'marathon' and {_ROUND_ON} and {_WATCHED}) as marathon,
               (select min(t) from (
                  select starts_at as t from battles where status = 'scheduled'
-                 union all select starts from camp_rounds where not cancelled and starts>now()
-                 union all
-                 select ends_at   as t from battles where status = 'active') w) as next_wake
-            """
+                 union all select ends_at from battles where status = 'active'
+                 union all select starts from camp_rounds where not cancelled and starts > now()
+              ) w) as wake,
+              -- Bells that matter only to a loop that is running anyway.
+              (select min(t) from (
+                 select deadline_at as t from duels where status = 'active'
+                 union all select ends_at from guild_contests where status = 'active'
+                 union all select deadline_at from battle_matches where status = 'active'
+                 union all select r.ends + interval '3 minutes' from camp_rounds r where {_ROUND_ON}
+              ) b) as bell
+            """,
+            {"viewers": list(viewers)},
         )
         row = cur.fetchone()
-    return Status(
-        live=bool(row["duel"] or row["contest"] or row["match"]),
-        bullet=bool(row["bullet"]),
-        next_wake=row["next_wake"],
-    )
+    live = bool(row["racing"] or row["marathon"])
+    times = [t for t in (row["wake"], row["bell"] if live else None) if t is not None]
+    return Roster(live=live, racing=bool(row["racing"]), next_wake=min(times, default=None))
 
 
 def _sweep(conn) -> None:

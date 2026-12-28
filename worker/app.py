@@ -6,8 +6,8 @@ a background loop keeps every user's mirror fresh on an interval.
 
 Run:  uv run uvicorn app:app --port 8787
 Env:  DATABASE_URL, SYNC_INTERVAL_MINUTES (default 30),
-      CONTEST_REFRESH_MINUTES (default 360), ARENA_POLL_SECONDS (default 10),
-      ARENA_BULLET_POLL_SECONDS (default 2), WORKER_PORT, WORKER_TOKEN (shared
+      CONTEST_REFRESH_MINUTES (default 360), ARENA_POLL_SECONDS (default 2.2),
+      WORKER_PORT, WORKER_TOKEN (shared
       with the Next app; required outside localhost), and the settings of the
       AI problem solver, listed in solver.py
 """
@@ -164,6 +164,11 @@ def _guild_stream_member(guild_id: int, user_id: int) -> bool:
         ).fetchone() is not None
 
 
+def _marathon_on(user_id: int) -> bool:
+    with db.connect() as conn:
+        return arena.marathon_on(conn, user_id)
+
+
 @app.get("/stream")
 async def stream(token: str = ""):
     """The live leaderboard, streamed from the process that never gets cut.
@@ -187,6 +192,9 @@ async def stream(token: str = ""):
         # Register first so a departure during the membership check also closes the stream.
         if user_id is not None and not await asyncio.to_thread(_guild_stream_member, guild_id, user_id):
             raise HTTPException(403, "Guild membership required")
+        # A marathon is checked only while somebody has the app open (arena.py).
+        if user_id is not None and await asyncio.to_thread(_marathon_on, user_id):
+            arena.poke(user_id)
     except BaseException:
         broadcast.broadcaster.unregister(q, guild_id, user_id)
         raise
@@ -245,10 +253,9 @@ async def arena_poke(first: int | None = None):
     on a scheduled start has to re-evaluate. It parks itself again once
     nothing needs it, so poking an idle worker is nearly free.
 
-    A live loop is woken too (its sleep is interruptible), and `first` names
-    a player to poll ahead of the field in that pass: a bullet player who
-    just got AC clicks "check now" and their solve lands after one CF call
-    instead of after the sleep plus everyone ahead of them."""
+    A live loop is woken too (its sleep is interruptible), and `first` names a
+    player to make sure of: if the list of recent submissions doesn't reach back
+    to the last time they were covered, they are asked about directly."""
     return {"started": arena.poke(first)}
 
 

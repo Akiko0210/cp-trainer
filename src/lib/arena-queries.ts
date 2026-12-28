@@ -58,6 +58,18 @@ export type DuelRound = {
   problem_rating: number | null;
 };
 
+/** One submission in a live race. Everyone in the race sees it. */
+export type Attempt = {
+  id: number;
+  user_id: number;
+  name: string | null;
+  /** Null or TESTING while the judge is still working. */
+  verdict: string | null;
+  submitted_at: string;
+  /** Which problem, where the race has more than one. */
+  label: string | null;
+};
+
 export type Duel = {
   id: number;
   guild_id: number;
@@ -90,6 +102,8 @@ export type Duel = {
   rounds_opened: number;
   /** Bullet rounds, oldest first — only on the viewer's own duel. */
   rounds?: DuelRound[];
+  /** Newest first — only on the viewer's own duel, while it runs. */
+  attempts?: Attempt[];
 };
 
 export type ArenaError = { error: string };
@@ -113,6 +127,38 @@ const DUEL_SELECT = `
              as opponent_points,
            count(*)::int as rounds_opened
     from duel_rounds r where r.duel_id = d.id) pts on true`;
+
+/** Continue with the race's tables; `s` is the submission. Newest first. */
+export const attemptsSelect = (label: string, from: string) => `
+  select s.external_submission_id as id, s.user_id, s.verdict, s.submitted_at,
+         coalesce(u.display_name, u.github_login, u.cf_handle) as name,
+         ${label} as label
+  from ${from}
+  join users u on u.id = s.user_id
+  where s.source = 'cf_api'
+  order by s.submitted_at desc, s.external_submission_id desc limit 30`;
+
+const DUEL_ATTEMPTS = attemptsSelect(
+  "p.label",
+  `duels d
+   join lateral (
+     select d.problem_id, null::text as label where d.problem_id is not null
+     union all
+     select r.problem_id, 'Round ' || r.round_no from duel_rounds r where r.duel_id = d.id
+   ) p on d.id = $1
+   join submissions s on s.problem_id = p.problem_id
+     and s.user_id in (d.challenger_id, d.opponent_id)
+     and s.submitted_at between d.started_at and d.deadline_at`,
+);
+
+const CONTEST_ATTEMPTS = attemptsSelect(
+  "chr(65 + g.ordering)",
+  `guild_contests c
+   join guild_contest_players p on p.contest_id = c.id and c.id = $1
+   join guild_contest_problems g on g.contest_id = c.id
+   join submissions s on s.user_id = p.user_id and s.problem_id = g.problem_id
+     and s.submitted_at between c.started_at and c.ends_at`,
+);
 
 const ROUNDS_SELECT = `
   select r.round_no, r.problem_id, r.target_rating, r.points, r.opened_at,
@@ -156,6 +202,9 @@ export async function getMyDuel(
   );
   if (duel && duel.mode === "bullet") {
     duel.rounds = await q<DuelRound>(ROUNDS_SELECT, [duel.id]);
+  }
+  if (duel?.status === "active") {
+    duel.attempts = await q<Attempt>(DUEL_ATTEMPTS, [duel.id]);
   }
   return duel;
 }
@@ -458,6 +507,8 @@ export type GuildContest = {
   finished_at: string | null;
   problems: ContestProblem[];
   players: ContestPlayer[];
+  /** Newest first — only for its players, while it runs. */
+  attempts?: Attempt[];
 };
 
 const CONTEST_LIMITS = {
@@ -642,6 +693,7 @@ export async function cancelContest(
 /** The open contest (lobby or active) plus recent finished ones. */
 export async function getContests(
   guildId: number,
+  viewerId: number,
 ): Promise<{ open: GuildContest | null; recent: GuildContest[] }> {
   const rows = await q<{ id: number; status: ContestStatus }>(
     `select id, status from guild_contests
@@ -651,8 +703,12 @@ export async function getContests(
   );
   const open = rows.find((r) => r.status === "lobby" || r.status === "active");
   const recentIds = rows.filter((r) => r.status === "finished").map((r) => r.id);
+  const contest = open ? await contestById(open.id) : null;
+  if (contest?.status === "active" && contest.players.some((p) => p.user_id === viewerId)) {
+    contest.attempts = await q<Attempt>(CONTEST_ATTEMPTS, [contest.id]);
+  }
   return {
-    open: open ? await contestById(open.id) : null,
+    open: contest,
     recent: (await Promise.all(recentIds.map((id) => contestById(id)))).filter(
       (c): c is GuildContest => c !== null,
     ),

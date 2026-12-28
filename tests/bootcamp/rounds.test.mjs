@@ -160,7 +160,7 @@ describe("scheduling", () => {
 });
 
 describe("sprint registration", () => {
-  test("needs the captain and three seated members", async () => {
+  test("needs the captain, and takes a team of any size", async () => {
     const c = await camp();
     const id = await c.round("sprint");
     const { captain, people } = await c.team();
@@ -168,11 +168,13 @@ describe("sprint registration", () => {
     await assert.rejects(c.act(await c.member(), "register", { id }), /captain registers/);
     const short = await c.member();
     await c.act(short, "create", { name: "Short" });
-    await assert.rejects(c.act(short, "register", { id }), /three accepted/);
+    await c.act(short, "register", { id });
+    assert.deepEqual((await c.view(short, id)).players.map((p) => p.player), [short]);
     await c.act(captain, "register", { id });
     await assert.rejects(c.act(captain, "register", { id }), /already exists/);
     const { players, scores } = await c.view(captain, id);
-    assert.deepEqual(players.map((p) => p.player).sort(), [...people].sort());
+    const { id: entry } = scores.find((s) => s.mine);
+    assert.deepEqual(players.filter((p) => p.entry === entry).map((p) => p.player).sort(), [...people].sort());
     assert.equal(scores.filter((s) => s.mine).length, 1);
   });
 

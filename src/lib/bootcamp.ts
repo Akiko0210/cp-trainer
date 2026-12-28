@@ -284,7 +284,7 @@ async function register(
     join camp_teams t on t.id=s.team_id where s.team_id=$2`,
     [guild, team],
   );
-  check(players.length === 3, "You need three accepted members to compete.");
+  check(players.length, "Join or create a team to compete.");
   check(
     round.judge !== "cf" || players.every((p) => p.cf_handle),
     "Each entrant needs a linked Codeforces handle.",

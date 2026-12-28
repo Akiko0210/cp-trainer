@@ -4,6 +4,7 @@ import type { CampData, Problem, Round, Score, Run } from "@/lib/bootcamp";
 import { topic, field } from "./Controls";
 import { topicStandings } from "./topic-standings";
 import { elapsed } from "./SolveGraph";
+import Submissions from "../Submissions";
 
 type Props = { data: CampData; round: Round; scores: Score[] };
 export function indexResults(runs: Run[]) {
@@ -75,12 +76,13 @@ function TopicCard({
   return (
     <div
       className={
-        "contents min-[860px]:flex min-[860px]:min-w-0 min-[860px]:flex-col min-[860px]:rounded-xl min-[860px]:border " +
+        "contents min-[860px]:relative min-[860px]:flex min-[860px]:min-w-0 min-[860px]:flex-col min-[860px]:rounded-xl min-[860px]:border " +
         (active
           ? "min-[860px]:border-accent min-[860px]:bg-accent-soft"
           : "min-[860px]:border-line min-[860px]:hover:bg-card")
       }
     >
+      {/* On wide screens this covers the whole card, under the standings link. */}
       <button
         aria-pressed={active}
         aria-label={
@@ -89,7 +91,7 @@ function TopicCard({
           (mine ? mine.solves + " / " + total : total + " problems")
         }
         onClick={select}
-        className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-line px-1.5 py-2.5 text-left min-[400px]:px-2.5 aria-pressed:border-accent aria-pressed:bg-accent-soft min-[860px]:rounded-b-none min-[860px]:border-0 min-[860px]:p-4 min-[860px]:pb-2"
+        className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-line px-1.5 py-2.5 text-left min-[400px]:px-2.5 aria-pressed:border-accent aria-pressed:bg-accent-soft min-[860px]:rounded-b-none min-[860px]:border-0 min-[860px]:p-4 min-[860px]:pb-2 min-[860px]:after:absolute min-[860px]:after:inset-0"
       >
         <span className="flex w-full grow flex-col justify-between gap-1 text-xs font-medium min-[1140px]:flex-row min-[1140px]:flex-wrap min-[1140px]:items-baseline sm:text-sm">
           <span className="[overflow-wrap:anywhere]">
@@ -131,7 +133,7 @@ function TopicCard({
       </button>
       <div
         className={
-          "relative order-last col-span-full flex-1 flex-col rounded-xl border border-line bg-card px-2 py-1 min-[860px]:order-none min-[860px]:rounded-none min-[860px]:border-0 min-[860px]:bg-transparent min-[860px]:px-2.5 min-[860px]:pt-0 " +
+          "order-last col-span-full flex-1 flex-col rounded-xl border border-line bg-card px-2 py-1 min-[860px]:order-none min-[860px]:rounded-none min-[860px]:border-0 min-[860px]:bg-transparent min-[860px]:px-2.5 min-[860px]:pt-0 " +
           (active ? "flex" : "hidden min-[860px]:flex")
         }
       >
@@ -191,7 +193,7 @@ function TopicCard({
                 : "")
             }
             onClick={() => dialog.current?.showModal()}
-            className="flex w-full items-center justify-between gap-2 px-2 py-2 text-xs font-medium text-accent-dk after:absolute after:inset-0 hover:underline"
+            className="relative flex items-center gap-1 self-start rounded-md px-2 py-2 text-xs font-medium text-accent-dk hover:underline"
           >
             <span>Full standings</span>
             <svg
@@ -269,12 +271,30 @@ function TopicCard({
   );
 }
 
+/** Everyone's submissions in the round, newest first. */
+export function submissionFeed(data: CampData, scores: Score[]) {
+  const titles = new Map(data.problems.map((p) => [p.id, p.title]));
+  const teams = new Map(scores.map((s) => [s.id, s.team_id === null ? null : s.name]));
+  return data.runs
+    .map((r, id) => ({
+      id,
+      user_id: r.player,
+      name: r.member,
+      verdict: r.verdict,
+      submitted_at: r.sent,
+      label: [teams.get(r.entry), titles.get(r.problem)].filter(Boolean).join(" · "),
+    }))
+    .reverse()
+    .slice(0, 30);
+}
+
 export function Board({
   data,
   round,
   scores,
   playing,
-}: Props & { playing: boolean }) {
+  me,
+}: Props & { playing: boolean; me: number }) {
   const marathon = round.mode === "marathon";
   const sprint = round.mode === "sprint";
   const params = useSearchParams();
@@ -330,6 +350,16 @@ export function Board({
               }}
             />
           ))}
+        </div>
+      )}
+      {playing && data.now < +new Date(round.ends) && (
+        <div className="mb-5">
+          <Submissions
+            items={submissionFeed(data, scores)}
+            meId={me}
+            first={3}
+            judge={round.judge === "cf" ? "Codeforces" : "Kattis"}
+          />
         </div>
       )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

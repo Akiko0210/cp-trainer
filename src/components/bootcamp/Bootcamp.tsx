@@ -484,7 +484,7 @@ export default function Bootcamp({
                     <p>
                       {team
                         ? "Your captain registers the team."
-                        : "Join a team of three to register."}
+                        : "Join or create a team to register."}
                     </p>
                   )}
                   {admin && (
@@ -542,6 +542,7 @@ export default function Bootcamp({
               round={round}
               scores={scores}
               playing={!!entry?.playing}
+              me={me.id}
             />
           )
         ) : tab === "Manage" && admin ? (

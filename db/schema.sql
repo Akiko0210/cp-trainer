@@ -255,7 +255,7 @@ create table if not exists sync_state (
 -- Identity and guilds
 --
 -- v1 was single-user (`select * from users limit 1`). A shared leaderboard
--- needs real identity: GitHub OAuth (no password hashes stored anywhere), a
+-- needs real identity: GitHub OAuth (no password hashes in production), a
 -- server-side session table, and a guild.
 --
 -- These are `alter`s rather than part of `create table users` above so that
@@ -286,6 +286,16 @@ create table if not exists sessions (
 );
 create index if not exists sessions_user on sessions (user_id);
 create index if not exists sessions_expiry on sessions (expires_at);
+
+-- Email and password sign-in, for local testing only (see passwordSignInEnabled
+-- in src/lib/auth.ts). Production never writes here. Its own table, so that a
+-- hash can't ride along with a `select` on users.
+create table if not exists password_logins (
+  user_id    bigint primary key references users(id) on delete cascade,
+  email      text not null unique, -- lower case
+  hash       text not null,
+  created_at timestamptz not null default now()
+);
 
 create table if not exists guilds (
   id          bigserial primary key,
@@ -1228,9 +1238,7 @@ create table if not exists camp_entries (
   unique(round_id,team_id),
   unique(round_id,id)
 );
--- Marathons and 5-hour rounds need no registration: a team enters with its first
--- submission. This is when its lineup was complete, and earlier ones do not
--- count. Null for registered entries.
+-- No longer written. camp_players.since replaced it.
 alter table camp_entries add column if not exists since timestamptz;
 create table if not exists camp_players (
   round_id bigint not null,
@@ -1242,6 +1250,10 @@ create table if not exists camp_players (
   foreign key(round_id,entry_id) references camp_entries(round_id,id) on delete cascade
 );
 create index if not exists camp_players_user on camp_players(user_id,round_id);
+-- Marathons and 5-hour rounds need no registration: a team enters with its first
+-- submission, and can grow to three during the round. This is when the player
+-- joined the team, and earlier submissions do not count. Null in sprints.
+alter table camp_players add column if not exists since timestamptz;
 create table if not exists camp_attempts (
   round_id bigint not null,
   entry_id bigint not null,
@@ -1288,20 +1300,22 @@ returns boolean language sql stable as $$
       and sent>=r.starts and sent<r.ends and now()<r.ends+interval '2 hours'
       and not exists(select from camp_players p where p.round_id=rid and p.user_id=uid)
       and (r.mode='solo' or exists(
-        select from camp_seats mine join camp_seats s on s.team_id=mine.team_id
-        where mine.guild_id=r.guild_id and mine.user_id=uid
-          -- The lineup is fixed by the team's first submission.
-          and not exists(select from camp_entries e where e.round_id=rid and e.team_id=mine.team_id)
-        having count(*)=3 and max(s.joined_at)<=sent)))
+        select from camp_seats s
+        where s.guild_id=r.guild_id and s.user_id=uid and s.joined_at<=sent
+          -- Three players per team per round. Leaving the team doesn't free a spot.
+          and (select count(*) from camp_entries e join camp_players p on p.entry_id=e.id
+               where e.round_id=rid and e.team_id=s.team_id)<3)))
 $$;
 
--- Enter the member's team, or the member alone. Does nothing if they cannot enter.
+-- Enter the member's team, or the member alone. Someone who joined after their
+-- team entered is added to it. Does nothing if they cannot enter.
 create or replace function camp_enter(rid bigint, uid bigint, sent timestamptz)
 returns void language plpgsql as $$
 declare
   r camp_rounds;
   tid bigint;
   eid bigint;
+  late boolean;
 begin
   -- Someone who linked Codeforces after their team entered.
   update camp_players p set handle=u.cf_handle from users u
@@ -1315,18 +1329,47 @@ begin
   if r.mode<>'solo' then
     select team_id into tid from camp_seats where guild_id=r.guild_id and user_id=uid;
   end if;
-  insert into camp_entries(round_id,team_id,name,since)
-    select rid,tid,
-      coalesce((select name from camp_teams where id=tid),
-        u.display_name,u.github_login,u.cf_handle,'Member '||uid),
-      (select max(joined_at) from camp_seats where team_id=tid)
-    from users u where u.id=uid returning id into eid;
-  insert into camp_players(round_id,entry_id,user_id,handle,name)
-    select rid,eid,u.id,u.cf_handle,coalesce(u.display_name,u.github_login,u.cf_handle,'Member '||u.id)
+  select id into eid from camp_entries where round_id=rid and team_id=tid;
+  late := eid is not null;
+  if not late then
+    insert into camp_entries(round_id,team_id,name)
+      select rid,tid,coalesce((select name from camp_teams where id=tid),
+        u.display_name,u.github_login,u.cf_handle,'Member '||uid)
+      from users u where u.id=uid returning id into eid;
+  end if;
+  insert into camp_players(round_id,entry_id,user_id,handle,name,since)
+    select rid,eid,u.id,u.cf_handle,coalesce(u.display_name,u.github_login,u.cf_handle,'Member '||u.id),
+      (select joined_at from camp_seats where team_id=tid and user_id=u.id)
     from users u
-    where (u.id=uid or u.id in (select user_id from camp_seats where team_id=tid))
+    where (u.id=uid or not late and u.id in (select user_id from camp_seats where team_id=tid))
       -- Someone who already competed for another team stays with it this round.
       and not exists(select from camp_players p where p.round_id=rid and p.user_id=u.id);
+end $$;
+
+-- Count one Codeforces submission in the rounds it belongs to.
+create or replace function camp_count(s submissions) returns void language plpgsql as $$
+begin
+  -- The date check keeps a first sync of years of history cheap.
+  if s.submitted_at>now()-interval '8 days' then
+    perform camp_enter(r.id,s.user_id,s.submitted_at)
+      from guild_memberships m join camp_rounds r on r.guild_id=m.guild_id
+      join camp_problems cp on cp.round_id=r.id and cp.problem_id=s.problem_id
+      where m.user_id=s.user_id and r.judge='cf' and r.mode<>'sprint' and not r.cancelled
+        and s.submitted_at>=r.starts and s.submitted_at<r.ends;
+  end if;
+  insert into camp_attempts(round_id,entry_id,user_id,problem_id,external_id,sent,verdict)
+  select r.id,p.entry_id,p.user_id,s.problem_id,s.external_submission_id,s.submitted_at,coalesce(s.verdict,'TESTING')
+    from camp_players p join camp_rounds r on r.id=p.round_id
+    join camp_problems cp on cp.round_id=r.id and cp.problem_id=s.problem_id
+    join users u on u.id=p.user_id and lower(u.cf_handle)=lower(p.handle)
+    join guild_memberships gm on gm.user_id=p.user_id and gm.guild_id=r.guild_id
+    where p.user_id=s.user_id and r.judge='cf' and not r.cancelled
+      and s.submitted_at>=greatest(r.starts,gm.joined_at,p.since)
+      and s.submitted_at<r.ends+interval '7 days'
+      and (s.submitted_at>=r.ends or now()<r.ends+interval '2 hours')
+  on conflict(round_id,external_id) do update set verdict=excluded.verdict
+    where camp_attempts.verdict is distinct from excluded.verdict
+      and camp_attempts.user_id=excluded.user_id;
 end $$;
 
 -- Snapshot eligible evidence as it arrives. CF rejudgments can change the first solve.
@@ -1334,28 +1377,7 @@ create or replace function camp_cf_result() returns trigger language plpgsql as 
 begin
   if new.source <> 'cf_api' or new.problem_id is null then return new; end if;
   if tg_op='UPDATE' and old.verdict is not distinct from new.verdict then return new; end if;
-  -- The date check keeps a first sync of years of history cheap.
-  if new.submitted_at>now()-interval '8 days' then
-    perform camp_enter(r.id,new.user_id,new.submitted_at)
-      from guild_memberships m join camp_rounds r on r.guild_id=m.guild_id
-      join camp_problems cp on cp.round_id=r.id and cp.problem_id=new.problem_id
-      where m.user_id=new.user_id and r.judge='cf' and r.mode<>'sprint' and not r.cancelled
-        and new.submitted_at>=r.starts and new.submitted_at<r.ends;
-  end if;
-  insert into camp_attempts(round_id,entry_id,user_id,problem_id,external_id,sent,verdict)
-  select r.id,p.entry_id,p.user_id,new.problem_id,new.external_submission_id,new.submitted_at,coalesce(new.verdict,'TESTING')
-    from camp_players p join camp_rounds r on r.id=p.round_id
-    join camp_entries e on e.id=p.entry_id
-    join camp_problems cp on cp.round_id=r.id and cp.problem_id=new.problem_id
-    join users u on u.id=p.user_id and lower(u.cf_handle)=lower(p.handle)
-    join guild_memberships gm on gm.user_id=p.user_id and gm.guild_id=r.guild_id
-    where p.user_id=new.user_id and r.judge='cf' and not r.cancelled
-      and new.submitted_at>=greatest(r.starts,gm.joined_at,e.since)
-      and new.submitted_at<r.ends+interval '7 days'
-      and (new.submitted_at>=r.ends or now()<r.ends+interval '2 hours')
-  on conflict(round_id,external_id) do update set verdict=excluded.verdict
-    where camp_attempts.verdict is distinct from excluded.verdict
-      and camp_attempts.user_id=excluded.user_id;
+  perform camp_count(new);
   return new;
 end $$;
 drop trigger if exists camp_cf_result on submissions;
@@ -1370,6 +1392,40 @@ begin
 end $$;
 drop trigger if exists camp_notify on camp_attempts;
 create trigger camp_notify after insert or update on camp_attempts for each row execute function camp_notify_result();
+
+-- A submission in a live duel, contest or match that isn't accepted (yet): being
+-- judged, or rejected. notify_solve announces the accepted ones. No problem in
+-- the payload, because a running match's problem is known only to its players.
+create or replace function notify_attempt() returns trigger language plpgsql as $$
+begin
+  if new.verdict='OK' or new.problem_id is null or new.submitted_at<now()-interval '1 day' then
+    return new;
+  end if;
+  perform pg_notify('standings',json_build_object('type','attempt','guild_id',x.guild_id,'user_id',new.user_id)::text)
+  from (
+    select d.guild_id from duels d
+     where d.status='active' and new.user_id in (d.challenger_id,d.opponent_id)
+       and new.submitted_at>=d.started_at
+       and (d.problem_id=new.problem_id or exists(
+         select from duel_rounds r where r.duel_id=d.id and r.problem_id=new.problem_id))
+    union
+    select c.guild_id from guild_contests c
+      join guild_contest_players p on p.contest_id=c.id and p.user_id=new.user_id
+      join guild_contest_problems g on g.contest_id=c.id and g.problem_id=new.problem_id
+     where c.status='active' and new.submitted_at>=c.started_at
+    union
+    select b.guild_id from battle_matches m join battles b on b.id=m.battle_id
+     where m.status='active' and new.user_id in (m.a_id,m.b_id)
+       and m.problem_id=new.problem_id and new.submitted_at>=m.started_at
+  ) x;
+  return new;
+end $$;
+drop trigger if exists attempt_notify on submissions;
+create trigger attempt_notify after insert on submissions
+  for each row execute function notify_attempt();
+drop trigger if exists attempt_verdict_notify on submissions;
+create trigger attempt_verdict_notify after update of verdict on submissions
+  for each row when (old.verdict is distinct from new.verdict) execute function notify_attempt();
 
 -- Draw disjoint topic sets. Prefer unseen problems, then ones used least recently.
 create or replace function camp_draw(rid bigint, lanes text[], amount int) returns void language plpgsql as $$

@@ -1,4 +1,4 @@
-"""The worker's half of Bootcamp: whom it polls, the weekly draw, and who may submit to Kattis.
+"""The worker's half of Bootcamp: whom it watches, the weekly draw, and who may submit to Kattis.
 
     DATABASE_URL='postgresql://…/name_test' PYTHONPATH=worker \\
       worker/.venv/bin/python -m unittest worker/test_bootcamp.py
@@ -74,40 +74,62 @@ class Base(TestCase):
 
 
 @skipUnless(isolated, "isolated DB only")
-class PollingTests(Base):
-    def polled(self, uid):
-        return uid in [w["id"] for w in arena._watchers(self.conn)]
+class WatchingTests(Base):
+    def roster(self, *viewers):
+        return arena._refresh(self.conn, set(viewers))
 
-    def test_live_entrants_are_polled(self):
+    def watched(self, *viewers):
+        return {p.id for p in self.roster(*viewers).players}
+
+    def test_the_guild_is_watched_during_an_open_round(self):
+        gid = self.guild()
+        entered, member = self.member(gid), self.member(gid)
+        stranger = self.member(self.guild())
+        for mode in ("solo", "icpc"):
+            with self.subTest(mode):
+                rid = self.round(gid, entered, mode)
+                self.enter(rid, entered)
+                roster = self.roster()
+                self.assertTrue(roster.live and roster.racing)
+                since = {p.id: p.since for p in roster.players}
+                self.assertIsNotNone(since[entered], "a racer: never let a gap hide a submission")
+                self.assertIsNone(since[member], "could enter by submitting")
+                self.assertNotIn(stranger, since)
+                self.sql("update camp_rounds set cancelled=true where id=%s", rid)
+                self.assertFalse(self.roster().live)
+
+    def test_only_registered_players_are_watched_in_a_sprint(self):
         gid = self.guild()
         player, spectator = self.member(gid), self.member(gid)
-        for mode in ("solo", "icpc", "sprint"):
-            with self.subTest(mode):
-                rid = self.round(gid, player, mode)
-                self.enter(rid, player)
-                self.assertTrue(self.polled(player))
-                self.assertFalse(self.polled(spectator))
-                self.assertTrue(arena._status(self.conn).live)
-                self.sql("update camp_rounds set cancelled=true where id=%s", rid)
-                self.assertFalse(self.polled(player))
-                self.assertFalse(arena._status(self.conn).live)
+        self.enter(self.round(gid, player, "sprint"), player)
+        self.assertEqual(self.watched(player, spectator), {player})
 
-    def test_members_who_could_enter_are_checked_in_turn(self):
+    def test_a_marathon_is_watched_only_while_the_guild_looks(self):
         gid = self.guild()
-        members = [self.member(gid) for _ in range(3)]
-        rid = self.round(gid, members[0])
-        self.enter(rid, members[0])
-        arena._last_candidate = 0
-        seen = [arena._candidate(self.conn)[0]["id"] for _ in range(4)]
-        self.assertEqual(seen, [members[1], members[2]] * 2, "entrants are polled every pass already")
-        for change in ("mode='sprint'", "mode='marathon'", "mode='icpc'", "mode='solo',judge='kattis'"):
+        player, viewer = self.member(gid), self.member(gid)
+        stranger = self.member(self.guild())
+        rid = self.round(gid, player, "marathon", ends="7 days")
+        self.assertFalse(self.roster().live, "nobody has the app open")
+        self.assertFalse(self.roster(stranger).live, "only another guild does")
+        roster = self.roster(viewer)
+        self.assertEqual((roster.live, roster.racing), (True, False))
+        self.assertEqual({p.id: p.since for p in roster.players}, {player: None, viewer: None})
+        self.assertTrue(arena.marathon_on(self.conn, viewer))
+        self.assertFalse(arena.marathon_on(self.conn, stranger))
+        elsewhere = self.guild()
+        racer = self.member(elsewhere)
+        race = self.round(elsewhere, racer, "solo")
+        self.assertEqual(self.watched(), {racer}, "a race elsewhere doesn't change that")
+        self.sql("update camp_rounds set cancelled=true where id=%s", race)
+        for change in ("judge='kattis'", "judge='cf',starts=now()+interval '1 minute'",
+                       "starts=now()-interval '8 days',ends=now()-interval '4 minutes'"):
             self.sql(f"update camp_rounds set {change} where id=%s", rid)
-            self.assertEqual(arena._candidate(self.conn), [], change)
+            self.assertFalse(self.roster(viewer).live, change)
+            self.assertFalse(arena.marathon_on(self.conn, viewer), change)
 
-    def test_who_is_not_polled(self):
+    def test_what_is_not_live(self):
         gid = self.guild()
         for label, options in {
-            "a week-long marathon": {"mode": "marathon", "ends": "7 days"},
             "a Kattis round": {"judge": "kattis"},
             "before the start": {"starts": "1 minute"},
             "after the grace period": {"ends": "-4 minutes"},
@@ -115,28 +137,31 @@ class PollingTests(Base):
             with self.subTest(label):
                 uid = self.member(gid)
                 self.enter(self.round(gid, uid, **options), uid)
-                self.assertFalse(self.polled(uid))
+                self.assertFalse(self.roster().live)
 
     def test_final_submissions_get_a_grace_period(self):
         gid = self.guild()
         uid = self.member(gid)
-        self.enter(self.round(gid, uid, ends="-2 minutes"), uid)
-        self.assertTrue(self.polled(uid))
+        rid = self.round(gid, uid, ends="-2 minutes")
+        self.enter(rid, uid)
+        roster = self.roster()
+        self.assertIn(uid, {p.id for p in roster.players})
+        ends = self.sql("select ends+interval '3 minutes' t from camp_rounds where id=%s", rid)[0]["t"]
+        self.assertEqual(roster.next_wake, ends, "then it is time to ask again who is racing")
 
     def test_changed_handles_and_departed_members_are_dropped(self):
         gid = self.guild()
         renamed, left = self.member(gid), self.member(gid)
-        self.enter(self.round(gid, renamed), renamed, left)
+        self.enter(self.round(gid, renamed, "sprint"), renamed, left)
         self.sql("update users set cf_handle=%s where id=%s", uuid4().hex, renamed)
         self.sql("delete from guild_memberships where user_id=%s", left)
-        self.assertFalse(self.polled(renamed))
-        self.assertFalse(self.polled(left))
+        self.assertEqual(self.watched(), set())
 
     def test_the_worker_wakes_for_the_next_round(self):
         gid = self.guild()
         rid = self.round(gid, self.member(gid), starts="30 minutes")
         starts = self.sql("select starts from camp_rounds where id=%s", rid)[0]["starts"]
-        self.assertEqual(arena._status(self.conn).next_wake, starts)
+        self.assertEqual(self.roster().next_wake, starts)
 
 
 @skipUnless(isolated, "isolated DB only")
@@ -157,11 +182,9 @@ class WeeklyTests(Base):
     def test_one_guild_running_out_does_not_stop_the_others(self):
         # The exhausted guild has the lower id, so it is handled first.
         empty, ready = self.marathon(3), self.marathon(20)
-        with patch.object(arena.cf_api, "call", AsyncMock(return_value=[])), self.assertLogs(
-            arena.log, "ERROR"
-        ) as logs:
+        with self.assertLogs(arena.log, "ERROR") as logs:
             for _ in range(2):
-                asyncio.run(arena._pass(self.conn))
+                arena._refresh(self.conn, set())
                 self.conn.commit()
         self.assertIn("Weekly draw failed", logs.output[0])
         count = "select count(*) n from camp_problems p join camp_rounds r on r.id=p.round_id where previous=%s"

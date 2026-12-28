@@ -18,6 +18,7 @@ import LocalTime from "../LocalTime";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Board, Standings } from "./Board";
+import { inOrder } from "./topic-standings";
 import { Insights } from "./SolveGraph";
 import { entryFor, type Entry } from "./entry";
 
@@ -293,7 +294,11 @@ export default function Bootcamp({
   const team = data.teams.find((t) => t.id === me.team);
   const invites = data.invitations.filter((i) => i.recipient === user).length;
 
-  const scores = data.scores.filter((s) => s.round_id === round?.id);
+  const scores = inOrder(
+    data.scores.filter((s) => s.round_id === round?.id),
+    data.runs,
+    round?.mode === "sprint",
+  );
   const mine = scores.find((s) => s.mine);
   const upcoming = round && phase(round, data.now) === "Upcoming";
   const solo = round?.mode === "solo";

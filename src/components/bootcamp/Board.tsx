@@ -576,7 +576,8 @@ export function Standings({
           <TeamRow
             key={"team-" + t.id}
             name={t.name}
-            mine={members.some((m) => m.id === me)}
+            // Someone who changed teams mid-round still counts for the first one.
+            mine={!scores.some((s) => s.mine) && members.some((m) => m.id === me)}
             detail={members.map((m) => m.name).join(" · ") || "No current roster"}
             metrics={penalty ? [{ label: "penalty", value: 0 }] : []}
             score={{ label, value: 0 }}

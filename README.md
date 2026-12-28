@@ -186,10 +186,8 @@ The header, dashboard and live stream follow the current selection:
    counts wins. Filter by format or select a team to see its points breakdown
    and five most recent finishes. Select a finish to open that round’s
    standings. Close the panel with × or Escape.
-   **Members** ranks everyone in the guild by problems solved during rounds, live
-   ones included, and tags each person with their current team. A problem counts
-   once per team, for the teammate who solved it first. Individual rounds count
-   here too. Ties share a place and are listed by who got there first.
+   **Members** is the club guild's ability standings, with each person's current
+   team shown under their name. It has no filters.
 6. **Manage** lets leaders and officers review the roster and change history.
    Only the leader sees **Make officer** and **Remove officer**. Both actions
    record a reason and leave team membership and registrations unchanged.

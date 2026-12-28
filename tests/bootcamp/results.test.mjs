@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import Leaderboard from "../../src/components/Leaderboard.tsx";
 import { indexResults, problemLink, Standings } from "../../src/components/bootcamp/Board.tsx";
 import { difficulty, lasts } from "../../src/components/bootcamp/Controls.tsx";
 import { clock, phase, Rounds } from "../../src/components/bootcamp/Bootcamp.tsx";
 import { League, standings } from "../../src/components/bootcamp/League.tsx";
-import { memberStandings, Members } from "../../src/components/bootcamp/Members.tsx";
 import { elapsed, firstSolves, ticks } from "../../src/components/bootcamp/SolveGraph.tsx";
 import Submissions from "../../src/components/Submissions.tsx";
 import { inOrder, topicStandings } from "../../src/components/bootcamp/topic-standings.ts";
@@ -85,40 +85,33 @@ describe("league table", () => {
 });
 
 describe("member leaderboard", () => {
-  const data = (extra) => ({
-    teams: [{ id: 1, name: "Ants" }, { id: 2, name: "Bees" }],
-    members: [{ id: 1, name: "Zoe", team: 1 }, { id: 2, name: "Luna", team: 2 }, { id: 3, name: "Max", team: null }, { id: 4, name: "Ali", team: 1 }],
-    rounds: [{ id: 1, mode: "marathon" }, { id: 2, mode: "solo" }],
-    solvers: [],
-    ...extra,
+  const person = (user_id, display_name) => ({
+    user_id, display_name, github_login: null, avatar_url: null, cf_handle: "cf" + user_id, cf_rating: 1500,
+    role: "member", value: 1600 - user_id, solved_30d: 4, streak: 2, se: 80, trend: null, crowns: 0, linked: true,
   });
-  const did = (round, player, solves, last = 0, firsts = 0) => ({ round, player, solves, firsts, last: solves ? at(last) : null });
+  const initial = { standings: [person(1, "Luna"), person(2, "Max")], activity: [] };
+  const show = (props) => renderToStaticMarkup(createElement(Leaderboard, { meId: 2, initial, ...props }));
 
-  test("adds each member's solves across rounds, with their current team", () => {
-    const rows = memberStandings(data({ solvers: [did(1, 1, 2, 1, 1), did(2, 1, 1, 2, 1), did(1, 2, 0), did(1, 99, 7)] }), "all");
-    assert.deepEqual(rows.map((r) => [r.name, r.team, r.rounds, r.solves, r.firsts]), [
-      ["Zoe", "Ants", 2, 3, 2], ["Ali", "Ants", 0, 0, 0], ["Luna", "Bees", 1, 0, 0], ["Max", null, 0, 0, 0],
-    ]);
-  });
-
-  test("shares places on ties and lists whoever got there first", () => {
-    const rows = memberStandings(data({ solvers: [did(1, 4, 2, 5), did(1, 1, 2, 3), did(1, 3, 1, 1)] }), "all");
-    assert.deepEqual(rows.map((r) => [r.name, r.place, r.tied]), [["Zoe", 1, true], ["Ali", 1, true], ["Max", 3, false], ["Luna", 4, false]]);
+  test("in a bootcamp, shows each member's team and nothing to select", () => {
+    const html = show({ teams: new Map([[1, "Bees"]]), controls: false });
+    const [luna, max] = html.split("<li").slice(1);
+    assert.match(luna, /Luna.*title="Team Bees"/);
+    assert.match(max, /Max.*No team/);
+    assert.doesNotMatch(html, /<button|role="tab|<select|combobox/);
   });
 
-  test("filters by format, individual rounds included", () => {
-    const input = data({ solvers: [did(1, 1, 2), did(2, 2, 1)] });
-    const top = (mode) => memberStandings(input, mode).filter((r) => r.solves).map((r) => r.name);
-    assert.deepEqual([top("all"), top("marathon"), top("solo"), top("icpc")], [["Zoe", "Luna"], ["Zoe"], ["Luna"], []]);
+  test("in a club guild, keeps its controls and has no team tags", () => {
+    const html = show({});
+    for (const label of ["Ability", "Streak", "Solved · 30d", "All areas"]) assert.ok(html.includes(label), label);
+    assert.doesNotMatch(html, /Team |No team/);
   });
 
-  test("tags each row with the team, and marks you", () => {
-    const html = renderToStaticMarkup(createElement(Members, { data: data({}), mode: "all", me: 3 }));
-    const row = (name) => html.split("<li>").find((li) => li.includes(">" + name + "<"));
-    assert.match(row("Luna"), /title="Team Bees"/);
-    assert.match(row("Max"), /No team/);
-    assert.match(row("Max"), />You</);
-    assert.doesNotMatch(row("Luna"), />You</);
+  test("the league opens on teams, with members one click away", () => {
+    const input = { now: NOW, teams: [{ id: 1, name: "Ants" }], members: [], rounds: [], scores: [] };
+    const html = renderToStaticMarkup(createElement(League, { data: input, teamId: 1, me: 1 }));
+    assert.match(html, /aria-pressed="true"[^>]*>Teams</);
+    assert.match(html, /aria-pressed="false"[^>]*>Members</);
+    assert.match(html, /aria-label="League standings"/);
   });
 });
 

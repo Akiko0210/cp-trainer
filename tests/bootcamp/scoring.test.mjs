@@ -159,26 +159,6 @@ describe("league points", () => {
   });
 });
 
-describe("member solves", () => {
-  test("go to the first teammate to solve, and leave out practice", async () => {
-    const { c, id, set, teams: [a, b] } = await live("marathon");
-    const [ann, ben, cat] = a.people;
-    await submit(id, ben, set[0], 5);
-    await submit(id, ann, set[0], 6); // the team already has it
-    await submit(id, ann, set[1], 7);
-    await submit(id, b.captain, set[1], 4);
-    await submit(id, cat, set[2], 8, "WRONG_ANSWER");
-    await submit(id, b.people[1], set[2], -1); // before the start
-    const by = (rows) => Object.fromEntries(rows.map((s) => [s.player, [s.round, s.solves, s.firsts]]));
-    assert.deepEqual(by((await c.view(c.leader)).solvers), {
-      [ann]: [id, 1, 0], [ben]: [id, 1, 1], [cat]: [id, 0, 0], [b.captain]: [id, 1, 1],
-    });
-    assert.deepEqual((await c.view(c.leader, id)).solvers, [], "a round's own page does not load them");
-    await q("update camp_rounds set cancelled=true where id=$1", [id]);
-    assert.deepEqual((await c.view(c.leader)).solvers, []);
-  });
-});
-
 describe("which submissions count", () => {
   for (const mode of ["sprint", "icpc", "marathon"])
     test(`${mode}: the start is inclusive and the end is not`, async () => {

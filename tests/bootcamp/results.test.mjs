@@ -8,7 +8,7 @@ import { clock, phase } from "../../src/components/bootcamp/Bootcamp.tsx";
 import { League, standings } from "../../src/components/bootcamp/League.tsx";
 import { elapsed, firstSolves } from "../../src/components/bootcamp/SolveGraph.tsx";
 import Submissions from "../../src/components/Submissions.tsx";
-import { topicStandings } from "../../src/components/bootcamp/topic-standings.ts";
+import { inOrder, topicStandings } from "../../src/components/bootcamp/topic-standings.ts";
 
 const NOW = Date.parse("2026-01-10T12:00:00Z");
 const at = (h) => new Date(NOW + h * 3600_000).toISOString();
@@ -94,6 +94,25 @@ describe("marathon topic standings", () => {
     assert.equal(total, 2);
     assert.deepEqual(rows.map((r) => [r.name, r.solves, r.place]), [["Bees", 1, 1], ["Cats", 1, 1], ["Ants", 0, 3]]);
     assert.equal(rows[0].mine, true);
+  });
+
+  test("list ties by who reached the count first, and teams without a solve by name", () => {
+    const { rows } = topicStandings("dp", problems, [
+      run(12, 1, 1), run(10, 2, 2), run(12, 3, 3), run(12, 1, 9, { player: 2 }),
+    ], [...scores, { id: 13, name: "Aces" }]);
+    assert.deepEqual(rows.map((r) => [r.name, r.place]), [["Cats", 1], ["Bees", 1], ["Aces", 3], ["Ants", 3]]);
+  });
+
+  test("the whole round lists ties the same way, under the places it was given", () => {
+    const names = (places, runs, sprint) =>
+      inOrder(scores.map((s, i) => ({ ...s, place: places[i] })), runs, sprint).map((s) => s.name);
+    // Ants had one first, but Bees reached two first.
+    const runs = [run(11, 1, 1), run(10, 1, 2), run(10, 2, 3), run(11, 2, 4), run(12, 3, 5)];
+    assert.deepEqual(names([1, 1, 3], runs), ["Bees", "Ants", "Cats"]);
+    assert.deepEqual(names([2, 2, 1], runs), ["Cats", "Bees", "Ants"], "the place comes first");
+    // In a sprint each problem counts only for the first to solve it.
+    assert.deepEqual(names([1, 1, 1], [run(12, 1, 1), run(11, 2, 2), run(12, 2, 3), run(10, 3, 4), run(11, 3, 5)], true), ["Cats", "Ants", "Bees"]);
+    assert.deepEqual(names([1, 1, 1], []), ["Ants", "Bees", "Cats"]);
   });
 });
 
@@ -197,6 +216,11 @@ describe("round standings", () => {
       assert.match(list[0], /^Rank 1 .*T1.*Luna.* 2 solved$/);
       assert.match(list[1], /^— .*Newcomers You Nora.* 0 solved$/);
     }
+  });
+
+  test("says You once for someone who changed teams during the round", () => {
+    const list = rows(show("marathon", [score(1, 1, 2, { mine: true })]));
+    assert.deepEqual(list.map((r) => r.includes(" You ")), [true, false]);
   });
 
   test("leaves them out once the round is over, in sprints and in individual rounds", () => {

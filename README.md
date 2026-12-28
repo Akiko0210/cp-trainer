@@ -159,7 +159,8 @@ The header, dashboard and live stream follow the current selection:
    the three solve counts and shows all 60 problems when selected. Each
    card lists the top three teams and highlights your team, showing it
    below the leaders when needed. On narrow screens select a card to see
-   its leaders. **Full standings** lists every team. Ties share a place.
+   its leaders. **Full standings** lists every team. Ties share a place
+   and are listed by who got there first.
    Only the overall placement earns league points.
    **Standings** uses the league's rows. While a marathon or 5-hour team round
    is live, teams that haven't submitted are listed too, with 0 and no rank.

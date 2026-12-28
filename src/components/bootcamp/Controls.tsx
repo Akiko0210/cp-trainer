@@ -158,7 +158,7 @@ export function Schedule({
         ))}
       </div>
       <p className="text-sm text-muted">
-        {formats[mode][2]} Registration closes at the start.
+        {formats[mode][2]}{mode === "sprint" && " Registration closes at the start."}
       </p>
       <div className="grid gap-3 md:grid-cols-2">
         <label>

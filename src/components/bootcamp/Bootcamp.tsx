@@ -68,7 +68,7 @@ function EntryNote({ entry }: { entry?: Entry }) {
   ) : null;
 }
 const pathFor = (id: number) => "/guild/rounds/" + id;
-function Rounds({ data }: { data: CampData }) {
+export function Rounds({ data }: { data: CampData }) {
   if (!data.rounds.length)
     return <p className="py-10 text-center text-muted">No rounds scheduled.</p>;
   const results = new Map(
@@ -86,6 +86,9 @@ function Rounds({ data }: { data: CampData }) {
                 {list.map((r) => {
                   const mine = results.get(r.id);
                   const upcoming = group === "Upcoming";
+                  // As in the standings, there is no rank before the first point.
+                  const ranked =
+                    !upcoming && mine && (r.mode === "sprint" ? mine.firsts : mine.solves) > 0;
                   const url = pathFor(r.id);
                   return (
                     <li
@@ -123,6 +126,13 @@ function Rounds({ data }: { data: CampData }) {
                               : r.mode === "sprint"
                                 ? mine.firsts + " claims"
                                 : mine.solves + " / " + r.count + " solved"}
+                            {ranked && (
+                              <>
+                                {" · "}
+                                <span className="sr-only">Rank </span>
+                                <strong className="font-semibold">#{mine.place}</strong>
+                              </>
+                            )}
                           </span>
                         )}
                       </Link>

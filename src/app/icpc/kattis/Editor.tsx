@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import CodePanel from "@/components/kattis/CodePanel";
+import CodePanel, { SPLIT } from "@/components/kattis/CodePanel";
 import ConnectDialog from "@/components/kattis/ConnectDialog";
 import RunResult, { type RunView } from "@/components/kattis/RunResult";
 import { Statement } from "@/components/kattis/Statement";
@@ -196,7 +196,7 @@ export default function Editor({
       )}
       {problem?.round && <EventClock round={problem.round} />}
       {problem && account && (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className={SPLIT}>
           <Statement problem={problem} />
           {/* The statement scrolls with the page, so the editor stays beside it. */}
           <div className="min-w-0 lg:sticky lg:top-24">

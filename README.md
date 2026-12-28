@@ -567,6 +567,7 @@ sources; six are Code Jam and similar, dropped by the classifier in
 **Virtual contest.** Open a set and start it: five hours by default, one clock,
 problems lettered A, B, C. The statement sits beside the editor, submissions go
 to Kattis from your own account, and the verdict comes back to the same page.
+**Hide editor** folds the code away to give the statement the width.
 Any language on the list works, code is kept as you type, and a reload returns
 to the running contest.
 

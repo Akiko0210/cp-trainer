@@ -140,7 +140,9 @@ The header, dashboard and live stream follow the current selection:
    the end, and appears on the leaderboard with its first
    submission, accepted or not. Individual rounds work the same way for any
    member. The clock is the round's, so a late start doesn't reset penalties.
-   Sprints last an hour, so the captain still registers before the start.
+   In a sprint the captain still registers before the start. You choose its number
+   of problems, its length and, for a Codeforces draw, a difficulty range. A range
+   with too few fresh problems is refused.
    For Codeforces, link your handle and submit there. For Kattis, open a problem
    from the round and submit in that editor. Only round-bound jobs score.
 
@@ -174,7 +176,7 @@ The header, dashboard and live stream follow the current selection:
    the leader is the starting point. Select a competitor to compare, then
    select them again to remove the comparison. In ICPC and individual rounds
    the graph tracks distinct accepted problems from 0:00 to 5:00. Sprints
-   use one hour, with first claims scored separately in the standings.
+   use their own length, with first claims scored separately in the standings.
    Drag over the plot or focus it and use the arrow keys to read both totals
    at a given minute. A marathon shows topic totals and weekly placement.
    Each problem counts once for the team, credited to its first solver.
@@ -191,7 +193,7 @@ The header, dashboard and live stream follow the current selection:
 
 | Format | Problems and duration | Ordering |
 | --- | --- | --- |
-| Sprint | 7–10 in one hour | Each problem awards one point to the earliest Accepted across all teams. Equal timestamps use judge submission ID. |
+| Sprint | 1–100 problems in 1 minute to 24 hours, 8 in one hour by default | Each problem awards one point to the earliest Accepted across all teams. Equal timestamps use judge submission ID. |
 | Marathon | 3 distinct CF tags × 20 distinct problems in 168 hours | Total distinct problems solved by any teammate across all topics. Equal totals share rank. |
 | ICPC team | 5 hours, CF draw or complete Kattis archive | Most distinct solves, lowest penalty, earliest last solve |
 | Individual | Same as ICPC team | Per player, outside the team league |

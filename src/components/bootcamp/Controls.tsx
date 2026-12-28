@@ -13,7 +13,7 @@ export const label =
 export const formats = {
   sprint: [
     "Sprint",
-    "60 min",
+    "Any length",
     "Race to claim each problem. Only the first team to solve it earns a point.",
   ],
   marathon: [
@@ -57,6 +57,26 @@ export function topic(tag: string) {
     ? "Dynamic programming"
     : tag[0].toUpperCase() + tag.slice(1);
 }
+/** A sprint's length is chosen per round. The other formats have a fixed one. */
+export function lasts(r: Round) {
+  if (r.mode !== "sprint") return formats[r.mode][1];
+  const minutes = Math.round((+new Date(r.ends) - +new Date(r.starts)) / 60000);
+  const rest = minutes % 60;
+  return minutes < 120
+    ? minutes + " min"
+    : Math.floor(minutes / 60) + " hours" + (rest ? " " + rest + " min" : "");
+}
+/** The difficulty a round draws from, when it was limited. */
+export function difficulty({ low, high }: Round) {
+  if (low == null && high == null) return "";
+  return low === high
+    ? "Rated " + low
+    : low == null
+      ? "Rated up to " + high
+      : high == null
+        ? "Rated " + low + "+"
+        : "Rated " + low + "–" + high;
+}
 export type Command = (
   action: string,
   values?: Record<string, unknown>,
@@ -98,6 +118,9 @@ export function Schedule({
           name: form.get("name"),
           mode,
           count: form.get("count") ?? 8,
+          minutes: form.get("minutes") ?? undefined,
+          low: form.get("low"),
+          high: form.get("high"),
           start: new Date(String(form.get("start"))).toISOString(),
           set: form.get("set"),
           topics: form.getAll("topic"),
@@ -195,7 +218,7 @@ export function Schedule({
               ))}
             </select>
           </label>
-          {(mode === "sprint" || !archive) && (
+          {mode !== "sprint" && !archive && (
             <label>
               Problems
               <select className={field} defaultValue="8" name="count">
@@ -205,6 +228,49 @@ export function Schedule({
               </select>
             </label>
           )}
+        </div>
+      )}
+      {mode === "sprint" && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <label>
+            Problems
+            <input
+              required
+              type="number"
+              name="count"
+              min={1}
+              max={100}
+              defaultValue={8}
+              className={field}
+            />
+          </label>
+          <label>
+            Minutes
+            <input
+              required
+              type="number"
+              name="minutes"
+              min={1}
+              max={1440}
+              defaultValue={60}
+              className={field}
+            />
+          </label>
+          {!archive &&
+            (["low", "high"] as const).map((name) => (
+              <label key={name}>
+                {name === "low" ? "Lowest rating" : "Highest rating"}
+                <input
+                  type="number"
+                  name={name}
+                  min={800}
+                  max={3500}
+                  step={100}
+                  placeholder="Any"
+                  className={field}
+                />
+              </label>
+            ))}
         </div>
       )}
       <p className="text-xs text-muted">

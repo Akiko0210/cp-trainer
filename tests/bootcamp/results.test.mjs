@@ -4,9 +4,10 @@ import { describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { indexResults, problemLink, Standings } from "../../src/components/bootcamp/Board.tsx";
+import { difficulty, lasts } from "../../src/components/bootcamp/Controls.tsx";
 import { clock, phase, Rounds } from "../../src/components/bootcamp/Bootcamp.tsx";
 import { League, standings } from "../../src/components/bootcamp/League.tsx";
-import { elapsed, firstSolves } from "../../src/components/bootcamp/SolveGraph.tsx";
+import { elapsed, firstSolves, ticks } from "../../src/components/bootcamp/SolveGraph.tsx";
 import Submissions from "../../src/components/Submissions.tsx";
 import { inOrder, topicStandings } from "../../src/components/bootcamp/topic-standings.ts";
 
@@ -257,5 +258,29 @@ describe("rounds list", () => {
     assert.doesNotMatch(show("sprint", { solves: 5 }), /Rank/);
     assert.doesNotMatch(show("sprint", {}, [at(1), at(2)]), /Rank/);
     assert.doesNotMatch(show("marathon", { mine: false, solves: 3 }), /Rank/);
+  });
+});
+
+describe("sprint settings", () => {
+  const sprint = (minutes, low = null, high = null) =>
+    ({ mode: "sprint", starts: at(0), ends: new Date(+new Date(at(0)) + minutes * 60000).toISOString(), low, high });
+
+  test("shows each sprint's length, and the fixed length of other formats", () => {
+    assert.deepEqual([5, 60, 90, 120, 150, 1440].map((m) => lasts(sprint(m))),
+      ["5 min", "60 min", "90 min", "2 hours", "2 hours 30 min", "24 hours"]);
+    assert.equal(lasts({ ...sprint(60), mode: "marathon" }), "7 days");
+  });
+  test("shows the difficulty only when it was limited", () => {
+    assert.deepEqual(
+      [[null, null], [1200, 1600], [1200, null], [null, 1600], [1500, 1500]].map(([a, b]) => difficulty(sprint(60, a, b))),
+      ["", "Rated 1200–1600", "Rated 1200+", "Rated up to 1600", "Rated 1500"]);
+  });
+  test("marks whole minutes on the time axis at any length", () => {
+    assert.deepEqual(ticks(60), [0, 15, 30, 45, 60]);
+    assert.deepEqual(ticks(300), [0, 60, 120, 180, 240, 300]);
+    for (let d = 1; d <= 1440; d++) {
+      const marks = ticks(d);
+      assert.ok(marks.length >= 2 && marks.length <= 6 && marks.every((m) => Number.isInteger(m) && m <= d), String(d));
+    }
   });
 });

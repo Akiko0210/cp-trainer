@@ -29,6 +29,8 @@ export type Round = {
   ends: string;
   topics: string[];
   repeat_weekly: boolean;
+  low: number | null;
+  high: number | null;
   count: number;
 };
 export type Score = {
@@ -91,7 +93,7 @@ export async function getCamp(
         [guild, user],
       ),
       q<Round>(
-        `select r.id,r.title,r.mode,r.judge,r.starts,r.ends,r.topics,r.repeat_weekly,
+        `select r.id,r.title,r.mode,r.judge,r.starts,r.ends,r.topics,r.repeat_weekly,r.min_rating low,r.max_rating high,
       (select count(*)::int from camp_problems cp where cp.round_id=r.id) count
       from camp_rounds r where guild_id=$1 and not cancelled
       order by case when now()>=starts and now()<ends then 0 when starts>now() then 1 else 2 end,
@@ -226,27 +228,47 @@ async function schedule(
     "Choose three different topics.",
   );
   const set = mode !== "marathon" && body.set ? idOf(body.set) : null;
+  const sprint = mode === "sprint";
   const count = Number(body.count);
   check(
-    Number.isInteger(count) && count >= 7 && count <= 10,
-    "Choose 7–10 problems.",
+    Number.isInteger(count) && count >= (sprint ? 1 : 7) && count <= (sprint ? 100 : 10),
+    sprint ? "Choose 1–100 problems." : "Choose 7–10 problems.",
   );
-  const hours = mode === "marathon" ? 168 : mode === "sprint" ? 1 : 5;
+  // The worker watches a sprint for its whole length, so it stays within a day.
+  const minutes = mode === "marathon" ? 10080 : sprint ? Number(body.minutes ?? 60) : 300;
+  check(
+    Number.isInteger(minutes) && minutes >= 1 && (!sprint || minutes <= 1440),
+    "Choose a duration of 1–1440 minutes.",
+  );
+  // Archive problems have no Codeforces rating to choose from.
+  const [low, high] = [body.low, body.high].map((v) =>
+    !sprint || set || v == null || v === "" ? null : Number(v),
+  );
+  check(
+    [low, high].every((n) => n === null || (Number.isInteger(n) && n >= 800 && n <= 3500)),
+    "Choose a difficulty between 800 and 3500.",
+  );
+  check(
+    low === null || high === null || low <= high,
+    "The lowest difficulty can’t be above the highest.",
+  );
   const {
     rows: [r],
   } = await db.query(
-    `insert into camp_rounds(guild_id,title,mode,judge,starts,ends,topics,repeat_weekly,created_by)
-    values($1,$2,$3,$4,$5::timestamptz,$5::timestamptz+$6*interval '1 hour',$7,$8,$9) returning id`,
+    `insert into camp_rounds(guild_id,title,mode,judge,starts,ends,topics,repeat_weekly,created_by,min_rating,max_rating)
+    values($1,$2,$3,$4,$5::timestamptz,$5::timestamptz+$6*interval '1 minute',$7,$8,$9,$10,$11) returning id`,
     [
       guild,
       nameOf(body.name),
       mode,
       set ? "kattis" : "cf",
       start,
-      hours,
+      minutes,
       topics,
       mode === "marathon" && body.repeat === true,
       user,
+      low,
+      high,
     ],
   );
   if (set) {
@@ -255,10 +277,10 @@ async function schedule(
       select $1,p.id,row_number() over(order by sp.ordering,p.id),'archive'
       from contest_set_problems sp join problem_catalog p on p.id=sp.problem_id
       where sp.set_id=$2 and p.source='kattis' order by sp.ordering,p.id limit $3`,
-      [r.id, set, mode === "sprint" ? count : null],
+      [r.id, set, sprint ? count : null],
     );
     check(
-      rowCount && (mode !== "sprint" || rowCount === count),
+      rowCount && (!sprint || rowCount === count),
       "This archive does not have enough problems.",
     );
   } else {
@@ -520,7 +542,7 @@ export async function updateCamp(guild: number, user: number, body: Command) {
       throw new CampError("That name, invitation or entry already exists.");
     if (code === "P0001")
       throw new CampError(
-        "Too few fresh problems. Seed the Codeforces catalog or change the topics.",
+        "Too few fresh problems. Seed the Codeforces catalog, or change the topics, difficulty or number of problems.",
       );
     throw error;
   } finally {

@@ -38,6 +38,14 @@ export function firstSolves(runs: Run[], entry: number) {
   return [...solved.values()];
 }
 
+/** Whole-minute marks for the time axis: at most five steps, at round intervals. */
+export function ticks(duration: number) {
+  const step =
+    [1, 2, 5, 10, 15, 30, 60, 120, 180, 240, 360].find((s) => duration / s <= 5) ??
+    Math.ceil(duration / 5);
+  return Array.from({ length: Math.floor(duration / step) + 1 }, (_, i) => i * step);
+}
+
 const primary = "var(--accent)";
 const secondary = "var(--chart-5)";
 type Series = { name: string; solves: Run[]; color: string };
@@ -62,7 +70,6 @@ function Plot({
   const max = Math.max(1, ...lines.map((line) => line.solves.length));
   const interval = Math.max(1, Math.ceil(max / 5));
   const ceiling = Math.ceil(max / interval) * interval;
-  const steps = duration === 300 ? 5 : 4;
   const x = (m: number) => (100 * m) / duration;
   const y = (n: number) => 100 - (100 * n) / ceiling;
   const values = lines.map(
@@ -106,10 +113,7 @@ function Plot({
             </span>
           </div>
         ))}
-        {Array.from(
-          { length: steps + 1 },
-          (_, i) => (i * duration) / steps,
-        ).map((t) => (
+        {ticks(duration).map((t) => (
           <span
             key={t}
             className="absolute top-full mt-2 -translate-x-1/2 whitespace-nowrap text-xs tabular-nums text-muted"

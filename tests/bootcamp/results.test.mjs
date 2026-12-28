@@ -248,14 +248,14 @@ describe("rounds list", () => {
     } })).replace(/<[^>]+>/g, "");
 
   test("shows your rank beside your result, live and finished", () => {
-    assert.match(show("marathon", { solves: 3 }), /3 \/ 60 solved · Rank #2/);
-    assert.match(show("icpc", { solves: 3 }, [at(-6), at(-1)]), /3 \/ 60 solved · Rank #2/);
-    assert.match(show("sprint", { solves: 5, firsts: 4 }), /4 claims · Rank #2/);
+    assert.match(show("marathon", { solves: 3 }), /3 \/ 60 solvedRank 2/);
+    assert.match(show("icpc", { solves: 3 }, [at(-6), at(-1)]), /3 \/ 60 solvedRank 2/);
+    assert.match(show("sprint", { solves: 5, firsts: 4 }), /4 claimsRank 2/);
   });
   test("shows no rank before you score, before the start, or for someone else's", () => {
-    assert.doesNotMatch(show("marathon", {}), /#/);
-    assert.doesNotMatch(show("sprint", { solves: 5 }), /#/);
-    assert.doesNotMatch(show("sprint", {}, [at(1), at(2)]), /#/);
-    assert.doesNotMatch(show("marathon", { mine: false, solves: 3 }), /#/);
+    assert.doesNotMatch(show("marathon", {}), /Rank/);
+    assert.doesNotMatch(show("sprint", { solves: 5 }), /Rank/);
+    assert.doesNotMatch(show("sprint", {}, [at(1), at(2)]), /Rank/);
+    assert.doesNotMatch(show("marathon", { mine: false, solves: 3 }), /Rank/);
   });
 });

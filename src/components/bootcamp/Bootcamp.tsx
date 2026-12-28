@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Board, Standings } from "./Board";
 import { inOrder } from "./topic-standings";
+import { Medal } from "../guild-ui";
 import { Insights } from "./SolveGraph";
 import { entryFor, type Entry } from "./entry";
 
@@ -120,18 +121,21 @@ export function Rounds({ data }: { data: CampData }) {
                           </span>
                         )}
                         {mine && (
-                          <span className="text-sm tabular-nums">
+                          <span className="flex items-center gap-3 text-sm tabular-nums">
                             {upcoming
                               ? "Registered"
                               : r.mode === "sprint"
                                 ? mine.firsts + " claims"
                                 : mine.solves + " / " + r.count + " solved"}
                             {ranked && (
-                              <>
-                                {" · "}
+                              <span
+                                title={"Rank " + mine.place}
+                                // Below third the badge has no fill of its own.
+                                className={mine.place > 3 ? "rounded-lg border border-line" : ""}
+                              >
                                 <span className="sr-only">Rank </span>
-                                <strong className="font-semibold">#{mine.place}</strong>
-                              </>
+                                <Medal rank={mine.place} />
+                              </span>
                             )}
                           </span>
                         )}

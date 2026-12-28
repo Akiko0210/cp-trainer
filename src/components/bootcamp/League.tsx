@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Crown } from "../guild-ui";
 import { useGuildLive } from "../GuildLive";
+import { Members } from "./Members";
 import { Metric, TeamMark, TeamRow } from "./TeamRow";
 import styles from "./League.module.css";
 import type { CampData, Round, Score } from "@/lib/bootcamp";
@@ -13,6 +14,9 @@ const modes = {
   icpc: "ICPC",
 };
 type Mode = keyof typeof modes;
+// Individual rounds have no team, so only the member list can filter by them.
+const memberModes = { ...modes, solo: "Individual" };
+type MemberMode = keyof typeof memberModes;
 type Result = { round: Round; score: Score };
 type Entry = {
   id: number;
@@ -195,18 +199,22 @@ function Results({ team }: { team: RankedTeam }) {
 export function League({
   data,
   teamId,
+  me,
 }: {
   data: CampData;
   teamId: number | null;
+  me: number;
 }) {
   const { live } = useGuildLive();
-  const [mode, setMode] = useState<Mode>("all");
+  const [people, setPeople] = useState(false);
+  const [filter, setFilter] = useState<MemberMode>("all");
+  const mode: Mode = filter === "solo" ? "all" : filter;
   const [selected, setSelected] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [scoring, setScoring] = useState(false);
   const rows = useMemo(() => standings(data, mode), [data, mode]);
   const current = rows.find((t) => t.id === selected);
-  const open = !!current && expanded;
+  const open = !people && !!current && expanded;
   const closeButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const close = useCallback(() => {
@@ -230,25 +238,48 @@ export function League({
     return () => document.removeEventListener("keydown", onKey);
   }, [open, close]);
   return (
-    <section aria-label="Team league">
+    <section aria-label={people ? "Member leaderboard" : "Team league"}>
+      <div
+        className="mb-4 flex gap-5 border-b border-line"
+        role="group"
+        aria-label="Leaderboard"
+      >
+        {["Teams", "Members"].map((name, i) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={people === !!i}
+            className="-mb-px border-b-2 border-transparent pb-2 text-sm text-muted transition-colors hover:text-ink aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-ink"
+            onClick={() => {
+              setPeople(!!i);
+              setExpanded(false);
+              if (!i) setFilter(mode);
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
       <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-4">
         <div
           className="flex gap-1 rounded-(--radius-chip) bg-card-2 p-1"
           role="group"
           aria-label="Round format"
         >
-          {(Object.keys(modes) as Mode[]).map((m) => (
+          {(
+            Object.keys(people ? memberModes : modes) as MemberMode[]
+          ).map((m) => (
             <button
               type="button"
               className="rounded-lg px-1.5 py-1.5 text-xs text-muted transition-colors hover:text-ink aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-ink aria-pressed:shadow-sm sm:px-3 sm:text-sm"
               key={m}
-              aria-pressed={m === mode}
+              aria-pressed={m === filter}
               onClick={() => {
-                setMode(m);
-                if (m !== mode) setExpanded(false);
+                setFilter(m);
+                if (m !== filter) setExpanded(false);
               }}
             >
-              {modes[m]}
+              {memberModes[m]}
             </button>
           ))}
         </div>
@@ -260,7 +291,11 @@ export function League({
           onClick={() => setScoring(!scoring)}
         >
           <span className="hidden sm:inline">
-            {scoring ? "Hide scoring" : "How points work"}
+            {scoring
+              ? "Hide scoring"
+              : people
+                ? "How it counts"
+                : "How points work"}
           </span>
           <span className="sm:hidden">Scoring</span>
         </button>
@@ -279,11 +314,13 @@ export function League({
         id="league-scoring"
         className="mb-4 rounded-lg bg-card p-3 leading-relaxed text-muted"
       >
-        Each finished team round awards 10 points for first, 7 for second, 5 for
-        third and 2 for other scoring teams. A team with no solves or no sprint
-        claims earns 0. Tied teams share a place and points.
+        {people
+          ? "Members are ranked by problems solved during rounds, including live ones. When teammates solve the same problem, it counts for whoever solved it first. First solves are problems nobody else in the round solved earlier. Ties share a place."
+          : "Each finished team round awards 10 points for first, 7 for second, 5 for third and 2 for other scoring teams. A team with no solves or no sprint claims earns 0. Tied teams share a place and points."}
       </p>
-      {!rows.length ? (
+      {people ? (
+        <Members data={data} mode={filter} me={me} />
+      ) : !rows.length ? (
         <p className="border-y border-line py-10 text-center text-muted">
           No teams yet.
         </p>

@@ -575,7 +575,7 @@ export default function Bootcamp({
         ) : tab === "Teams" ? (
           <Teams data={data} me={me} run={run} />
         ) : tab === "League" ? (
-          <League data={data} teamId={me.team} />
+          <League data={data} teamId={me.team} me={me.id} />
         ) : (
           <Rounds data={data} />
         )}

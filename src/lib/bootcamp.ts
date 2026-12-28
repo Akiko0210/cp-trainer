@@ -64,6 +64,14 @@ export type Run = {
   minutes: number;
   upsolve: boolean;
 };
+/** What one player did for their entry in one round. */
+export type Solver = {
+  round: number;
+  player: number;
+  solves: number;
+  firsts: number;
+  last: string | null;
+};
 export type CampData = Awaited<ReturnType<typeof getCamp>>;
 
 export async function getCamp(
@@ -72,7 +80,7 @@ export async function getCamp(
   round: number | null,
   includeAssignments = false,
 ) {
-  const [members, teams, invitations, rounds, scores, assignments, history] =
+  const [members, teams, invitations, rounds, scores, assignments, history, solvers] =
     await Promise.all([
       q<Member>(
         `select u.id,coalesce(u.display_name,u.github_login,u.cf_handle,'Member '||u.id) name,
@@ -135,6 +143,21 @@ export async function getCamp(
          where a.guild_id=$1 and m.role in ('leader','officer') order by a.id desc limit 30`,
         [guild, user],
       ),
+      // Only the guild overview has the member leaderboard.
+      round === null
+        ? q<Solver>(
+            `with played as (
+         select distinct a.round_id,a.user_id from camp_attempts a join camp_rounds r on r.id=a.round_id
+         where r.guild_id=$1 and not r.cancelled and a.sent>=r.starts and a.sent<r.ends
+       ), solved as (
+         select round_id,user_id,count(*)::int solves,(count(*) filter(where first))::int firsts,max(sent) last
+         from camp_solves where guild_id=$1 group by round_id,user_id
+       )
+       select round_id round,user_id player,coalesce(solves,0) solves,coalesce(firsts,0) firsts,last
+       from played left join solved using(round_id,user_id)`,
+            [guild],
+          )
+        : [],
     ]);
   // The guild overview needs scores only. Never fall back to a different round for a deep link.
   const selected = rounds.find((r) => r.id === round);
@@ -169,6 +192,7 @@ export async function getCamp(
     scores,
     assignments,
     history,
+    solvers,
     problems,
     runs,
     players,

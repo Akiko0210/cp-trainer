@@ -529,8 +529,10 @@ export default function Bootcamp({
             />
           ) : tab === "Standings" ? (
             <Standings
+              data={data}
               round={round}
               scores={scores}
+              me={me.id}
               inspect={(id) => {
                 setFocus(id);
                 view("Insights");

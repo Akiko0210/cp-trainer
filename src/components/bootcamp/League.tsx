@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Medal, Crown } from "../guild-ui";
+import { Crown } from "../guild-ui";
 import { useGuildLive } from "../GuildLive";
-import { guildHue, guildMonogram } from "@/lib/guild-brand";
+import { Metric, TeamMark, TeamRow } from "./TeamRow";
 import styles from "./League.module.css";
 import type { CampData, Round, Score } from "@/lib/bootcamp";
 
@@ -78,137 +78,6 @@ export function standings(data: CampData, mode: Mode) {
 }
 
 type RankedTeam = ReturnType<typeof standings>[number];
-
-function TeamMark({ team }: { team: Entry }) {
-  const hue = guildHue(team.name);
-  return (
-    <span
-      aria-hidden
-      className="grid size-8 shrink-0 place-items-center rounded-full font-display text-xs font-semibold text-white"
-      style={{ backgroundColor: "oklch(0.51 0.16 " + hue + ")" }}
-    >
-      {guildMonogram(team.name)}
-    </span>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  primary = false,
-}: {
-  label: string;
-  value: number;
-  primary?: boolean;
-}) {
-  return (
-    <span className="flex flex-col gap-1">
-      <span
-        className={
-          "num leading-none " +
-          (primary ? "text-[19px] font-semibold" : "text-sm font-medium")
-        }
-      >
-        {value}
-      </span>
-      <span className="text-[11px] leading-none text-muted">{label}</span>
-    </span>
-  );
-}
-
-function TeamRow({
-  team,
-  mine,
-  active,
-  select,
-}: {
-  team: RankedTeam;
-  mine: boolean;
-  active: boolean;
-  select: () => void;
-}) {
-  const roster = team.roster.join(" · ");
-  return (
-    <li>
-      <button
-        type="button"
-        id={"league-team-" + team.id}
-        aria-expanded={active}
-        aria-controls="league-results"
-        onClick={select}
-        className={
-          "flex w-full items-center gap-2 rounded-(--radius-card) border px-2.5 py-3 text-left transition-colors hover:border-accent focus-visible:outline-offset-[-3px] sm:gap-3 sm:px-3 " +
-          (active
-            ? "border-accent bg-accent-soft"
-            : mine
-              ? "border-accent/70 bg-accent-soft/50"
-              : "border-line bg-card hover:bg-card-2")
-        }
-      >
-        {team.total > 0 ? (
-          <>
-            <span className="sr-only">
-              {team.tied ? "Tied for rank" : "Rank"}
-            </span>
-            <Medal rank={team.place} />
-          </>
-        ) : (
-          <span className="num w-7 shrink-0 text-center text-muted">—</span>
-        )}
-        <TeamMark team={team} />
-        <span className="min-w-0 grow">
-          <span className="flex items-center gap-1.5">
-            <span className="truncate font-medium" title={team.name}>
-              {team.name}
-            </span>
-            {mine && <span className="text-xs text-accent-dk">You</span>}
-            {team.wins > 0 && (
-              <span
-                className="num hidden items-center gap-1 text-[11px] font-semibold sm:flex"
-                style={{ color: "var(--streak-b)" }}
-                title={team.wins === 1 ? "1 win" : team.wins + " wins"}
-              >
-                <Crown size={11} />
-                {team.wins}
-                <span className="sr-only"> wins</span>
-              </span>
-            )}
-          </span>
-          <span
-            className="mt-0.5 block truncate text-xs text-muted"
-            title={roster}
-          >
-            {team.total > 0 && team.tied ? "Tied · " : ""}
-            {roster || "No current roster"}
-          </span>
-        </span>
-        <span className="hidden shrink-0 items-end gap-5 text-right @[34rem]:flex">
-          <Metric label="rounds" value={team.results.length} />
-          <Metric label="solved" value={team.solves} />
-        </span>
-        <span className="w-12 shrink-0 text-right sm:w-16">
-          <Metric label="points" value={team.total} primary />
-        </span>
-        <svg
-          aria-hidden
-          width="14"
-          height="14"
-          viewBox="0 0 16 16"
-          fill="none"
-          className={"shrink-0 " + (active ? "text-accent-dk" : "text-muted")}
-        >
-          <path
-            d="m6 3.5 4.5 4.5L6 12.5"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
-    </li>
-  );
-}
 
 const colors = {
   sprint: "var(--chart-1)",
@@ -424,21 +293,49 @@ export function League({
             aria-label="League standings"
             className={styles.rows + " @container space-y-1.5"}
           >
-            {rows.map((team) => (
-              <TeamRow
-                key={team.id}
-                team={team}
-                mine={team.id === teamId}
-                active={open && current === team}
-                select={() => {
-                  if (open && current === team) close();
-                  else {
-                    setSelected(team.id);
-                    setExpanded(true);
+            {rows.map((team) => {
+              const roster = team.roster.join(" · ");
+              const active = open && current === team;
+              return (
+                <TeamRow
+                  key={team.id}
+                  id={"league-team-" + team.id}
+                  name={team.name}
+                  place={team.total > 0 ? team.place : undefined}
+                  tied={team.total > 0 && team.tied}
+                  mine={team.id === teamId}
+                  badge={
+                    team.wins > 0 && (
+                      <span
+                        className="num hidden items-center gap-1 text-[11px] font-semibold sm:flex"
+                        style={{ color: "var(--streak-b)" }}
+                        title={team.wins === 1 ? "1 win" : team.wins + " wins"}
+                      >
+                        <Crown size={11} />
+                        {team.wins}
+                        <span className="sr-only"> wins</span>
+                      </span>
+                    )
                   }
-                }}
-              />
-            ))}
+                  detail={roster || "No current roster"}
+                  detailTitle={roster}
+                  metrics={[
+                    { label: "rounds", value: team.results.length },
+                    { label: "solved", value: team.solves },
+                  ]}
+                  score={{ label: "points", value: team.total }}
+                  active={active}
+                  expands="league-results"
+                  onClick={() => {
+                    if (active) close();
+                    else {
+                      setSelected(team.id);
+                      setExpanded(true);
+                    }
+                  }}
+                />
+              );
+            })}
           </ol>
           <aside
             ref={panel}
@@ -450,7 +347,7 @@ export function League({
             {current && (
               <div className="rounded-(--radius-card) border border-line bg-card p-4 sm:p-5">
                 <div className="flex items-center gap-3">
-                  <TeamMark team={current} />
+                  <TeamMark name={current.name} />
                   <div className="min-w-0 grow" aria-live="polite">
                     <h3 className="font-display text-lg font-semibold [overflow-wrap:anywhere]">
                       {current.name}

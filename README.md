@@ -202,7 +202,9 @@ The header, dashboard and live stream follow the current selection:
    standings. Close the panel with × or Escape.
    **Members** is the club guild's ability standings, with each person's current
    team shown under their name. It has no filters.
-6. **Manage** lets leaders and officers review the roster and change history.
+6. **Duels** lets a team challenge another team between rounds. See
+   [Team duels](#team-duels).
+7. **Manage** lets leaders and officers review the roster and change history.
    Only the leader sees **Make officer** and **Remove officer**. Both actions
    record a reason and leave team membership and registrations unchanged.
    Officers can invite guild members and organize rounds.
@@ -364,7 +366,7 @@ forms in a pop-up.
 
 A challenge finds you wherever you are. Every duel transition — sent,
 accepted, declined, withdrawn, expired, finished — writes a row to a
-per-person **inbox** (a trigger on `duels`, so the app, the worker and the
+per-person **inbox** (a trigger on `duels` or `team_duels`, so the app, the worker and the
 sweep all produce it without knowing), and that row is what the **bell** in
 the header counts and lists, what pops up **top right** on whatever page you
 are on, and what is waiting when you next sign in: a challenge still inside
@@ -392,6 +394,31 @@ nothing — and the next, harder problem opens at once (round *k* is drawn at
 start + step·(k−1), never one either player has touched or one this duel
 already used). Most points at the bell wins; equal is a draw. Conceding hands
 it over regardless of the score.
+
+#### Team duels
+
+In an ICPC Bootcamp a team can challenge another active team, in the same two
+modes and with the same rules as a duel. Teams of different sizes can play, three
+against one included.
+
+- **Any member acts for the team:** they can challenge, accept, decline, withdraw
+  or concede. The other team has **24 hours** to answer.
+- **Any member's solve counts**, at the time Codeforces received it. Marking a
+  problem as solved here doesn't. Problems come from Codeforces, because Kattis
+  difficulties are too unreliable, and nobody on either team has submitted to them.
+- **The players are saved when it starts.** Someone who leaves the team still
+  counts, and someone who joins later doesn't.
+- **Nothing blocks a team duel, and it blocks nothing.** It can overlap with duels,
+  battles, contests, rounds and other team duels. Only an identical challenge that
+  is still waiting can't be sent twice.
+- **Results are for fun.** They don't touch the league or mastery.
+
+Each one is a versus card with the teams' **head-to-head record**: wins for each
+side, draws and who won last, counted from their finished team duels. A live duel
+is visible only to its players. Results are visible to the whole Bootcamp.
+
+A classic team duel is stored as a ladder with one round, so both modes share
+`team_duel_settle()`. `arena_sweep()` runs it before it looks at any clock.
 
 A **guild contest** is the same idea for the whole roster: anyone opens a
 lobby naming a problem count, a rating band and a duration; members join; the
@@ -637,7 +664,7 @@ You see the results in two places. Each area page lists its **Techniques**, and
 each technique lists its problems from both judges. **Hint**, on an ICPC set and
 on the solve page, names the technique first and shows the approach only on a
 second click. Both leave out any problem you are competing on at that moment, in
-a virtual contest, bootcamp round, duel, guild contest or battle. An open
+a virtual contest, bootcamp round, duel, team duel, guild contest or battle. An open
 bootcamp round counts for the whole guild, since anyone may still join. The
 server checks this, not the page.
 

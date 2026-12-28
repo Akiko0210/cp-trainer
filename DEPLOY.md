@@ -744,7 +744,7 @@ BOOTCAMP_TEST_ORIGIN=http://127.0.0.1:3368 worker/.venv/bin/python scripts/bootc
 ```
 
 `pnpm test:bootcamp` needs Node 22.15 or later. It covers teams, permissions,
-scheduling, scoring, league points and the API against `DATABASE_URL`.
+scheduling, scoring, league points, team duels and the API against `DATABASE_URL`.
 `pnpm test:icpc` covers virtual contest scoring, the clock and late verdicts
 against the same database. Run the suites one after another, since they share it.
 `pnpm test:deploy` covers the Vercel build step, including a failed migration.

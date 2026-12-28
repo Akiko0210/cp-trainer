@@ -582,6 +582,45 @@ def test_status(conn, fx) -> None:
     run(conn, "delete from battles where id = %s", bid)
 
 
+def test_team_duel(conn, fx) -> None:
+    print("team duels: everyone playing is watched, and a pass settles them")
+    gid, users = fx["guild"], fx["users"]
+    sides = []
+    for name, people in (("Arena one", users[:3]), ("Arena two", users[3:4])):
+        team = row(conn, "insert into camp_teams (guild_id, name) values (%s, %s) returning id", gid, name)["id"]
+        for seat, uid in enumerate(people, start=1):
+            run(conn, "insert into camp_seats (guild_id, team_id, user_id, seat) values (%s, %s, %s, %s)",
+                gid, team, uid, seat)
+        sides.append(team)
+    did = row(conn, "insert into team_duels (guild_id, challenger_team, opponent_team, mode, duration_s,"
+                    " bullet_start_rating, bullet_step) values (%s, %s, %s, 'bullet', 600, 1000, 100) returning id",
+              gid, *sides)["id"]
+    check("a waiting challenge keeps nothing awake", arena._status(conn, set()).live, False)
+    check("accepted", row(conn, "select team_duel_accept(%s, %s) as r", did, users[3])["r"], "started")
+    conn.commit()
+    roster = arena._refresh(conn, set())
+    check("live, with nobody watching", (roster.live, roster.racing), (True, True))
+    check("wakes for the bell", roster.next_wake,
+          row(conn, "select deadline_at from team_duels where id = %s", did)["deadline_at"])
+    check("both teams are watched", sorted(p.id for p in roster.players), sorted(users[:4]))
+
+    r1 = row(conn, "select problem_id from team_duel_rounds where duel_id = %s", did)
+    submit(conn, users[2], r1["problem_id"], now())
+    arena._refresh(conn, set())
+    won = row(conn, "select winner_team, winner_id from team_duel_rounds where duel_id = %s and round_no = 1", did)
+    check("a teammate's solve takes the round", (won["winner_team"], won["winner_id"]), (sides[0], users[2]))
+    check("round 2 opened in the same pass",
+          row(conn, "select count(*) as n from team_duel_rounds where duel_id = %s and closed_at is null", did)["n"], 1)
+
+    run(conn, "update team_duels set deadline_at = now() - interval '1 second' where id = %s", did)
+    roster = arena._refresh(conn, set())
+    d = row(conn, "select status, winner_team from team_duels where id = %s", did)
+    check("the bell ends it on points", (d["status"], d["winner_team"]), ("finished", sides[0]))
+    check("and the loop can sleep", roster.live, False)
+    run(conn, "delete from camp_teams where id = any(%s)", sides)
+    run(conn, "delete from submissions where user_id = any(%s)", users)
+
+
 def inbox(conn, uid: int, did: int) -> list[str]:
     return [r["kind"] for r in rows(
         conn, "select kind from notifications where user_id = %s and duel_id = %s order by id",
@@ -669,6 +708,7 @@ async def main() -> int:
             test_knockout(conn, fx)
             test_battle_clocks(conn, fx)
             test_status(conn, fx)
+            test_team_duel(conn, fx)
             test_inbox(conn, fx)
         finally:
             conn.rollback()

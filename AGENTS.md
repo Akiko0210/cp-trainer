@@ -44,8 +44,8 @@ taking a week off.
   test NOTIFY at startup — don't remove either. "LISTEN up" is not evidence.
 - A `standings` event carrying `recipient_id` is *addressed*: both fan-outs
   must deliver it only to that user, and a subscriber with no user claim gets
-  none of them. The inbox (`notifications`) is written only by the trigger on
-  `duels` — never from the app — so every transition, wherever it happens,
+  none of them. The inbox (`notifications`) is written only by the triggers on
+  `duels` and `team_duels` — never from the app — so every transition, wherever it happens,
   produces its row exactly once.
 - There are two LISTEN fan-outs and only one runs at a time: the worker's
   (`worker/broadcast.py`) serves browsers directly whenever `WORKER_URL` is
@@ -91,6 +91,10 @@ Solve state there comes from this app's own timer, never from scraping.
 `camp_enter` in the schema is the only thing that creates their entries, on a
 first submission from either judge. Eligibility is `camp_eligible`, so change
 the rule there and keep the wording in `entry.ts` in step.
+
+**Team duels** may overlap with every other race. Don't add a busy check, and don't
+count them in `busyElsewhere`. Read the players from `team_duel_players`, saved at
+the start, never from the current roster.
 
 **Motion.** FLIP measures `offsetTop`, never `getBoundingClientRect().top`, and
 is skipped when `document.visibilityState !== "visible"` — a background tab never

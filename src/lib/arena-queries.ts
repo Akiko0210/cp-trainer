@@ -259,6 +259,32 @@ export type DuelOptions = {
   step?: number;
 };
 
+/** What a challenge's options mean, or what is wrong with them. */
+export function duelSettings(
+  opts: DuelOptions,
+): { durationS: number; startRating: number | null; step: number | null } | ArenaError {
+  if (opts.mode === "classic") {
+    return { durationS: DUEL_DURATION_S, startRating: null, step: null };
+  }
+  if (opts.mode !== "bullet") return { error: "Unknown duel mode." };
+  const durationS = Math.floor(opts.durationS ?? 0);
+  const startRating = Math.floor(opts.startRating ?? 0);
+  const step = Math.floor(opts.step ?? 0);
+  if (!(BULLET_DURATIONS_S as readonly number[]).includes(durationS)) {
+    return { error: "Pick a bullet clock: 5, 10, 15, 20 or 30 minutes." };
+  }
+  if (
+    !(startRating >= BULLET_START.min && startRating <= BULLET_START.max) ||
+    startRating % 100 !== 0
+  ) {
+    return { error: `Start the ladder between ${BULLET_START.min} and ${BULLET_START.max}.` };
+  }
+  if (!(BULLET_STEPS as readonly number[]).includes(step)) {
+    return { error: "The ladder climbs by 50, 100 or 200 a round." };
+  }
+  return { durationS, startRating, step };
+}
+
 export async function createDuel(
   guildId: number,
   challengerId: number,
@@ -278,29 +304,9 @@ export async function createDuel(
     return { error: "They haven't linked a Codeforces handle yet." };
   }
 
-  let durationS = DUEL_DURATION_S;
-  let startRating: number | null = null;
-  let step: number | null = null;
-  if (opts.mode === "bullet") {
-    durationS = Math.floor(opts.durationS ?? 0);
-    startRating = Math.floor(opts.startRating ?? 0);
-    step = Math.floor(opts.step ?? 0);
-    if (!(BULLET_DURATIONS_S as readonly number[]).includes(durationS)) {
-      return { error: "Pick a bullet clock: 5, 10, 15, 20 or 30 minutes." };
-    }
-    if (
-      startRating < BULLET_START.min ||
-      startRating > BULLET_START.max ||
-      startRating % 100 !== 0
-    ) {
-      return { error: `Start the ladder between ${BULLET_START.min} and ${BULLET_START.max}.` };
-    }
-    if (!(BULLET_STEPS as readonly number[]).includes(step)) {
-      return { error: "The ladder climbs by 50, 100 or 200 a round." };
-    }
-  } else if (opts.mode !== "classic") {
-    return { error: "Unknown duel mode." };
-  }
+  const settings = duelSettings(opts);
+  if ("error" in settings) return settings;
+  const { durationS, startRating, step } = settings;
 
   const mine = await busyElsewhere(challengerId);
   if (mine === "duel") return { error: "You already have a duel open. One at a time." };

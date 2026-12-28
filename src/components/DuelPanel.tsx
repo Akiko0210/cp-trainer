@@ -11,20 +11,14 @@ import {
   useRaceFloor,
 } from "./arena-ui";
 import BulletDuelView from "./BulletDuelView";
+import DuelForm from "./DuelForm";
 import { useGuildFetch, useGuildLive } from "./GuildLive";
 import { shortName } from "./guild-ui";
-import Select from "./Select";
 import Submissions from "./Submissions";
 import { Toasts, useToasts } from "./Toast";
 import { Card, Label } from "./ui";
 import { armChime, requestNotifyPermission } from "@/lib/alerts";
 import type { Duel } from "@/lib/arena-queries";
-import {
-  BULLET_DURATIONS_S,
-  BULLET_START,
-  BULLET_STEPS,
-  type DuelMode,
-} from "@/lib/arena-rules";
 
 /*
   Duels: challenge a guildmate. Classic — both get the same unseen problem,
@@ -54,20 +48,10 @@ type DuelState = {
   detectable: boolean;
 };
 
-const START_RATINGS = Array.from(
-  { length: (BULLET_START.max - BULLET_START.min) / 100 + 1 },
-  (_, i) => BULLET_START.min + i * 100,
-);
-
 export default function DuelPanel({ meId }: { meId: number }) {
   const guildFetch = useGuildFetch();
   const { version, live, last, seq } = useGuildLive();
   const [state, setState] = useState<DuelState | null>(null);
-  const [opponent, setOpponent] = useState<string>("");
-  const [mode, setMode] = useState<DuelMode>("classic");
-  const [minutes, setMinutes] = useState("10");
-  const [start, setStart] = useState("1000");
-  const [step, setStep] = useState("100");
   // A finished duel stays on screen until dismissed; remember which one was
   // waved away so it doesn't reappear on the next refetch.
   const [dismissedId, setDismissedId] = useState<number | null>(null);
@@ -182,114 +166,28 @@ export default function DuelPanel({ meId }: { meId: number }) {
         </p>
       )}
 
-      {/* ---- no duel: pick a victim, pick a mode ---- */}
-      {!duel && (
-        <div>
-          <div
-            role="tablist"
-            aria-label="Duel mode"
-            className="mb-3 inline-flex rounded-xl bg-card-2 p-1"
-          >
-            {(
-              [
-                ["classic", "Classic", "one problem, first AC"],
-                ["bullet", "Bullet", "a clock, a ladder, points"],
-              ] as const
-            ).map(([value, label, hint]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={mode === value}
-                onClick={() => setMode(value)}
-                title={hint}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                  mode === value
-                    ? "bg-card text-ink shadow-sm"
-                    : "text-muted hover:text-ink"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Select
-              value={opponent}
-              onChange={setOpponent}
-              placeholder="Choose an opponent…"
-              ariaLabel="Choose an opponent"
-              className="min-w-52 flex-1"
-              options={state.members.map((m) => ({
-                value: String(m.user_id),
-                label: m.display_name ?? m.github_login ?? m.cf_handle,
-                hint: m.cf_rating ? String(m.cf_rating) : undefined,
-              }))}
-            />
-            {mode === "bullet" && (
-              <>
-                <Select
-                  value={minutes}
-                  onChange={setMinutes}
-                  ariaLabel="Bullet clock"
-                  className="w-28"
-                  options={BULLET_DURATIONS_S.map((s) => ({
-                    value: String(s / 60),
-                    label: `${s / 60} min`,
-                  }))}
-                />
-                <Select
-                  value={start}
-                  onChange={setStart}
-                  ariaLabel="Ladder starts at"
-                  className="w-32"
-                  options={START_RATINGS.map((r) => ({
-                    value: String(r),
-                    label: `from ${r}`,
-                  }))}
-                />
-                <Select
-                  value={step}
-                  onChange={setStep}
-                  ariaLabel="Ladder step per round"
-                  className="w-32"
-                  options={BULLET_STEPS.map((s) => ({
-                    value: String(s),
-                    label: `+${s} a round`,
-                  }))}
-                />
-              </>
-            )}
-            <ActionButton
-              disabled={busy || !opponent || !state.detectable}
-              onClick={() => {
-                arm();
-                void act("/api/guild/duels", {
-                  opponent_id: Number(opponent),
-                  mode,
-                  duration_s: Number(minutes) * 60,
-                  start_rating: Number(start),
-                  step: Number(step),
-                });
-              }}
-            >
-              {mode === "bullet" ? "Challenge to bullet" : "Challenge"}
-            </ActionButton>
-          </div>
-          {mode === "bullet" && (
-            <p className="mt-2 text-xs text-muted">
-              Same problem for both; first AC takes the round and its rating in
-              points, and the next, harder one opens at once. Most points at
-              the bell wins.
-            </p>
-          )}
-          {state.members.length === 0 && (
-            <p className="mt-2 text-xs text-muted">
-              Nobody else with a linked handle yet — duels need two.
-            </p>
-          )}
-        </div>
-      )}
+      {/* ---- no duel: pick a victim, pick a mode. Hidden rather than removed
+           during one, so the last choices are still there for a rematch. ---- */}
+      <div hidden={!!duel}>
+        <DuelForm
+          label="Choose an opponent"
+          options={state.members.map((m) => ({
+            value: String(m.user_id),
+            label: m.display_name ?? m.github_login ?? m.cf_handle,
+            hint: m.cf_rating ? String(m.cf_rating) : undefined,
+          }))}
+          disabled={busy || !state.detectable}
+          onSend={(id, options) => {
+            arm();
+            void act("/api/guild/duels", { opponent_id: id, ...options });
+          }}
+        />
+        {state.members.length === 0 && (
+          <p className="mt-2 text-xs text-muted">
+            Nobody else with a linked handle yet — duels need two.
+          </p>
+        )}
+      </div>
 
       {/* ---- pending ---- */}
       {duel?.status === "pending" && (

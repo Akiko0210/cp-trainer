@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ActionButton, fmtClock, useNow } from "./arena-ui";
-import { describe, isLiveChallenge, useInbox } from "./NotificationsProvider";
+import { describe, isLiveChallenge, useInbox, useOpenRow } from "./NotificationsProvider";
 import { isAway } from "@/lib/alerts";
 import type { InboxRow } from "@/lib/notification-queries";
 
@@ -11,8 +10,8 @@ import type { InboxRow } from "@/lib/notification-queries";
   The top-right cards: what just happened, where you are, whatever page.
 
   A challenge is a decision, so its card stays — with the clock it is on and
-  Accept / Decline right there — until you answer, it is withdrawn, or the
-  five minutes run out. Everything else is news and leaves on its own after a
+  Accept / Decline right there — until you answer, it is withdrawn, or its
+  time runs out. Everything else is news and leaves on its own after a
   few seconds, but only seconds you were looking: a card that appears while
   you are in another window waits for you to come back before it counts.
 
@@ -52,10 +51,11 @@ export default function NotificationPopups() {
 
 function PopupCard({ row }: { row: InboxRow }) {
   const inbox = useInbox()!;
-  const router = useRouter();
+  const { open: go } = useOpenRow(row);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const live = row.kind === "duel_challenge" && row.duel_status === "pending";
+  const live =
+    row.can_answer && row.kind === "duel_challenge" && row.duel_status === "pending";
   const now = useNow(live);
   const remaining = row.expires_at ? Date.parse(row.expires_at) - now : 0;
   const { title, body } = describe(row, inbox.meId);
@@ -84,12 +84,12 @@ function PopupCard({ row }: { row: InboxRow }) {
     const err = await inbox.act(row, action);
     setBusy(false);
     if (err) setError(err);
-    else if (action === "accept") router.push("/guild/duels");
+    else if (action === "accept") go();
   };
 
   const open = () => {
     inbox.markRead([row.id]);
-    router.push("/guild/duels");
+    go();
   };
 
   return (

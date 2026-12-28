@@ -9,6 +9,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { useRouter } from "next/navigation";
+import { openGuild } from "@/app/guild/open-guild";
 import { fmtDur } from "./arena-ui";
 import { useGuildLive } from "./GuildLive";
 import { shortName } from "./guild-ui";
@@ -58,8 +60,12 @@ export function useInbox(): Inbox | null {
   return useContext(Ctx);
 }
 
-/** A challenge you can still answer. */
+/** A challenge you can still answer. A teammate's own challenge is only news. */
 export function isLiveChallenge(r: InboxRow, nowMs: number): boolean {
+  return r.can_answer && isOpenChallenge(r, nowMs);
+}
+
+function isOpenChallenge(r: InboxRow, nowMs: number): boolean {
   return (
     r.kind === "duel_challenge" &&
     r.duel_status === "pending" &&
@@ -68,35 +74,119 @@ export function isLiveChallenge(r: InboxRow, nowMs: number): boolean {
   );
 }
 
+/** Where a row leads. A team duel lives in its Bootcamp, which may not be the
+    guild that is open. */
+export function useOpenRow(row: InboxRow) {
+  const { guildId } = useGuildLive();
+  const router = useRouter();
+  const href = row.team_duel_id === null ? "/guild/duels" : "/guild?view=duels";
+  const elsewhere = row.team_duel_id !== null && row.guild_id !== guildId;
+  const open = () => {
+    if (elsewhere) void openGuild(row.guild_id, href);
+    else router.push(href);
+  };
+  return { href, elsewhere, open };
+}
+
+const modeLine = (p: InboxRow["payload"]) =>
+  p.mode === "bullet"
+    ? `Bullet · ${fmtDur(p.duration_s ?? 0)} · from ${p.bullet_start_rating}, +${p.bullet_step} a round`
+    : "Classic · same problem for both, first AC wins";
+
+function describeTeamDuel(r: InboxRow): { title: string; body: string } {
+  const p = r.payload;
+  const asked = p.team !== r.challenger_team;
+  const [challenger, opponent] = [r.challenger_name ?? "A team", r.opponent_name ?? "a team"];
+  const rival = asked ? challenger : opponent;
+  const actor = shortName({ display_name: r.actor_name });
+  switch (r.kind) {
+    case "duel_challenge":
+      switch (r.duel_status) {
+        case "pending":
+          return {
+            title: asked ? `${challenger} challenges your team` : `${actor} challenged ${opponent}`,
+            body: modeLine(p),
+          };
+        case "cancelled":
+          return { title: `The challenge with ${rival} was withdrawn`, body: modeLine(p) };
+        case "expired":
+          return {
+            title: `The challenge with ${rival} expired`,
+            body: "A day went by without an answer.",
+          };
+        case "declined":
+          return {
+            title: asked ? `Your team declined ${challenger}` : `${opponent} declined`,
+            body: modeLine(p),
+          };
+        default:
+          return {
+            title: asked ? `Your team accepted ${challenger}'s challenge` : `${opponent} accepted`,
+            body: modeLine(p),
+          };
+      }
+    case "duel_accepted":
+      return {
+        title: `${actor} accepted. The race is on!`,
+        body: `${challenger} vs ${opponent} · ${p.mode === "bullet" ? "Bullet" : "Classic"}`,
+      };
+    case "duel_declined":
+      return { title: `${opponent} declined your team's challenge`, body: "Maybe later." };
+    case "duel_expired":
+      return {
+        title: `${opponent} didn't answer in time`,
+        body: "Your team's challenge expired after 24 hours.",
+      };
+    case "duel_finished": {
+      const won = p.winner_team === p.team;
+      const points = [p.challenger_points ?? 0, p.opponent_points ?? 0];
+      if (asked) points.reverse();
+      const how =
+        p.finish_reason === "forfeit"
+          ? `${actor} conceded`
+          : p.finish_reason === "solve"
+            ? "first AC"
+            : p.mode === "bullet"
+              ? "at the bell"
+              : "time ran out";
+      return {
+        title: !p.winner_team
+          ? `Your team drew with ${rival}`
+          : won
+            ? `Your team beat ${rival}`
+            : `${rival} beat your team`,
+        body: p.mode === "bullet" ? `${points.join("–")} · ${how}` : how,
+      };
+    }
+  }
+}
+
 /** One line and a detail, for the popup, the bell and the OS notification. */
 export function describe(r: InboxRow, meId: number): { title: string; body: string } {
+  if (r.team_duel_id !== null) return describeTeamDuel(r);
   const actor = shortName({ display_name: r.actor_name });
   const iAmChallenger = r.challenger_id === meId;
   const rival = shortName({
     display_name: iAmChallenger ? r.opponent_name : r.challenger_name,
   });
   const p = r.payload;
-  const modeLine =
-    p.mode === "bullet"
-      ? `Bullet · ${fmtDur(p.duration_s ?? 0)} · from ${p.bullet_start_rating}, +${p.bullet_step} a round`
-      : "Classic · same problem for both, first AC wins";
 
   switch (r.kind) {
     case "duel_challenge":
       switch (r.duel_status) {
         case "pending":
-          return { title: `${actor} challenges you`, body: modeLine };
+          return { title: `${actor} challenges you`, body: modeLine(p) };
         case "cancelled":
-          return { title: `${actor} withdrew the challenge`, body: modeLine };
+          return { title: `${actor} withdrew the challenge`, body: modeLine(p) };
         case "expired":
           return {
             title: `${actor}'s challenge expired`,
             body: "Five minutes went by unanswered. Challenge them back?",
           };
         case "declined":
-          return { title: `You declined ${actor}`, body: modeLine };
+          return { title: `You declined ${actor}`, body: modeLine(p) };
         default:
-          return { title: `You accepted ${actor}'s challenge`, body: modeLine };
+          return { title: `You accepted ${actor}'s challenge`, body: modeLine(p) };
       }
     case "duel_accepted":
       return {
@@ -247,7 +337,7 @@ export default function NotificationsProvider({
         maxId = Math.max(maxId, r.id);
         if (r.id <= baseline.current || popped.current.has(r.id) || r.read_at) continue;
         popped.current.add(r.id);
-        if (r.kind === "duel_challenge" && !isLiveChallenge(r, nowMs)) continue;
+        if (r.kind === "duel_challenge" && !isOpenChallenge(r, nowMs)) continue;
         fresh.push(r);
       }
       baseline.current = maxId;
@@ -322,7 +412,9 @@ export default function NotificationsProvider({
     const mine =
       (last.type === "inbox" && Number(last.recipient_id) === meId) ||
       (last.type === "duel" &&
-        rowsRef.current.some((r) => r.duel_id === Number(last.duel_id)));
+        rowsRef.current.some((r) => r.duel_id === Number(last.duel_id))) ||
+      (last.type === "team_duel" &&
+        rowsRef.current.some((r) => r.team_duel_id === Number(last.duel_id)));
     if (mine) void refresh();
   }, [seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -340,9 +432,11 @@ export default function NotificationsProvider({
       // the loud alerts on for the race that is about to start.
       armChime();
       requestNotifyPermission();
-      if (row.duel_id === null) return "Nothing to act on.";
+      const [kind, id] =
+        row.team_duel_id === null ? ["duels", row.duel_id] : ["team-duels", row.team_duel_id];
+      if (id === null) return "Nothing to act on.";
       try {
-        const res = await fetch(`/api/guild/duels/${row.duel_id}?guild=${row.guild_id}`, {
+        const res = await fetch(`/api/guild/${kind}/${id}?guild=${row.guild_id}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action }),

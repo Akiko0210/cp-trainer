@@ -4,6 +4,7 @@ import { after, before, describe, test } from "node:test";
 import pg from "pg";
 import { getContests, getMyDuel } from "../../src/lib/arena-queries.ts";
 import { battleById } from "../../src/lib/battle-queries.ts";
+import { acceptTeamDuel, createTeamDuel, getTeamDuels } from "../../src/lib/team-duels.ts";
 import { DATABASE_URL } from "../../src/lib/db.ts";
 import { submissionFeed } from "../../src/components/bootcamp/Board.tsx";
 import { camp, one, pool, problems, problemsOf, q, startAgo, submit, uniq } from "../support/camp.mjs";
@@ -59,6 +60,24 @@ async function duel(mode = "classic") {
     );
   return { c, id, a, b, spectator, p1, p2, other };
 }
+
+test("both teams in a team duel see each other's submissions, and nobody else does", async () => {
+  const c = await camp();
+  const [A, B] = [await c.team(), await c.team()];
+  await problems(1, ["dp"], { rating: 1199 });
+  const { id } = await createTeamDuel(c.guild, A.captain, B.id, { mode: "classic" });
+  await acceptTeamDuel(id, B.captain);
+  await q("update team_duels set started_at=now()-interval '5 minutes' where id=$1", [id]);
+  const { problem_id } = await one("select problem_id from team_duel_rounds where duel_id=$1", [id]);
+  const spectator = await c.member();
+  assert.equal((await events(c.guild, () => send(spectator, problem_id, null))).length, 0);
+  assert.equal((await events(c.guild, () => send(B.people[2], problem_id, null))).length, 1);
+  for (const who of [...A.people, ...B.people]) {
+    const [d] = await getTeamDuels(c.guild, who);
+    assert.deepEqual(seen(d.attempts), [[B.people[2], null, null]]);
+  }
+  assert.deepEqual(await getTeamDuels(c.guild, spectator), []);
+});
 
 describe("duels", () => {
   test("both players see each other's submissions, from judging to the verdict", async () => {

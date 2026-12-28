@@ -24,6 +24,7 @@ import { inOrder } from "./topic-standings";
 import { Medal } from "../guild-ui";
 import { Insights } from "./SolveGraph";
 import { entryFor, type Entry } from "./entry";
+import TeamDuels from "./TeamDuels";
 
 export function phase(r: Round, now: number) {
   return +new Date(r.starts) > now
@@ -324,7 +325,7 @@ export default function Bootcamp({
 
   const tabs = round
     ? ["Problems", "Standings", "Insights"]
-    : ["Rounds", "Teams", "League", ...(admin ? ["Manage"] : [])];
+    : ["Rounds", "Teams", "Duels", "League", ...(admin ? ["Manage"] : [])];
   const tab =
     tabs.find((t) => t.toLowerCase() === params.get("view")) ??
     (!round && !data.rounds.length ? "Teams" : tabs[0]);
@@ -574,6 +575,8 @@ export default function Bootcamp({
           <Manage me={me} data={data} run={run} />
         ) : tab === "Teams" ? (
           <Teams data={data} me={me} run={run} />
+        ) : tab === "Duels" ? (
+          <TeamDuels me={me.id} />
         ) : tab === "League" ? (
           <League data={data} teamId={me.team} me={me.id} />
         ) : (

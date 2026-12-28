@@ -1,4 +1,10 @@
-import { busyElsewhere, sweepArena, type ArenaError } from "./arena-queries";
+import {
+  attemptsSelect,
+  busyElsewhere,
+  sweepArena,
+  type ArenaError,
+  type Attempt,
+} from "./arena-queries";
 import { BATTLE_LIMITS } from "./arena-rules";
 import { one, q } from "./db";
 
@@ -92,7 +98,17 @@ export type Battle = {
   players: BattlePlayer[];
   /** Newest first. */
   matches: BattleMatch[];
+  /** Submissions in the viewer's running match, newest first. */
+  attempts: Attempt[];
 };
+
+const MATCH_ATTEMPTS = attemptsSelect(
+  "null::text",
+  `battle_matches m
+   join submissions s on s.user_id in (m.a_id, m.b_id) and s.problem_id = m.problem_id
+     and s.submitted_at between m.started_at and m.deadline_at
+     and m.battle_id = $1 and m.status = 'active' and $2 in (m.a_id, m.b_id)`,
+);
 
 export async function createBattle(
   guildId: number,
@@ -377,7 +393,7 @@ export async function battleById(
   id: number,
   viewerId: number,
 ): Promise<Battle | null> {
-  const battle = await one<Omit<Battle, "players" | "matches">>(
+  const battle = await one<Omit<Battle, "players" | "matches" | "attempts">>(
     `select b.*,
             coalesce(h.display_name, h.github_login) as host_name,
             coalesce(c.display_name, c.github_login) as champion_name
@@ -389,7 +405,7 @@ export async function battleById(
   );
   if (!battle) return null;
 
-  const [players, matches] = await Promise.all([
+  const [players, matches, attempts] = await Promise.all([
     q<BattlePlayer>(
       `select p.user_id, u.display_name, u.github_login, u.avatar_url, u.cf_handle,
               p.tier, p.wins, p.losses, p.draws, p.state, p.queued_at,
@@ -425,7 +441,8 @@ export async function battleById(
         order by m.started_at desc, m.id desc`,
       [id, viewerId],
     ),
+    q<Attempt>(MATCH_ATTEMPTS, [id, viewerId]),
   ]);
 
-  return { ...battle, players, matches };
+  return { ...battle, players, matches, attempts };
 }

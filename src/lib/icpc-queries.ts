@@ -128,6 +128,7 @@ export type SetProblem = {
   ordering: number | null;
   solved: boolean;
   attempt_id: number | null;
+  has_hint: boolean;
 };
 
 export async function getSetDetail(userId: number, slug: string) {
@@ -149,7 +150,9 @@ export async function getSetDetail(userId: number, slug: string) {
             exists (select 1 from submissions s
                     where s.user_id = $1 and s.problem_id = p.id
                       and s.verdict = 'OK') as solved,
-            a.id as attempt_id
+            a.id as attempt_id,
+            exists (select 1 from problem_solutions h
+                    where h.problem_id = p.id and h.outline is not null) as has_hint
      from contest_set_problems sp
      join problem_catalog p on p.id = sp.problem_id
      left join attempts a on a.problem_id = p.id and a.user_id = $1

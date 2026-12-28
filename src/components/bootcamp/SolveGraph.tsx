@@ -225,7 +225,9 @@ export function Insights({
   if (!base)
     return (
       <p className="py-8 text-muted">
-        No registered competitors in this round.
+        {round.mode === "sprint"
+          ? "No registered teams in this round."
+          : "No submissions in this round yet."}
       </p>
     );
   const rival = scores.find((s) => s.id === compareId && s.id !== base.id);

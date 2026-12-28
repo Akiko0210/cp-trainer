@@ -14,6 +14,7 @@ import BulletDuelView from "./BulletDuelView";
 import { useGuildFetch, useGuildLive } from "./GuildLive";
 import { shortName } from "./guild-ui";
 import Select from "./Select";
+import Submissions from "./Submissions";
 import { Toasts, useToasts } from "./Toast";
 import { Card, Label } from "./ui";
 import { armChime, requestNotifyPermission } from "@/lib/alerts";
@@ -393,6 +394,9 @@ export default function DuelPanel({ meId }: { meId: number }) {
               opens on Codeforces
             </div>
           </a>
+          <div className="mt-3">
+            <Submissions items={duel.attempts ?? []} meId={meId} />
+          </div>
           <div className="mt-3 flex items-center justify-between gap-3">
             <p className="text-xs text-muted">
               Submit on Codeforces as usual — the winner is picked from the

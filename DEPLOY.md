@@ -454,10 +454,10 @@ configuration.
    passes/day was ~1.3 CU-hrs/day of the 100/month allowance finding nothing.
    Anything time-critical bypasses this loop anyway (linking a handle syncs
    immediately, the solve view quick-syncs for verdicts, duels and battles
-   poll via `arena.py`). Optional: `ARENA_BULLET_POLL_SECONDS` (default 2)
-   is the sleep between arena passes while a bullet duel is live — the floor
-   is the 2.2 s Codeforces lock per polled player, so this only trims the
-   gap. `serve.py` binds whatever `PORT` says
+   poll via `arena.py`). Optional: `ARENA_POLL_SECONDS` (default 2.2)
+   is how often it looks while a race is live, about 100 MB an hour of
+   incoming data. Codeforces allows one request every 2 seconds, so lower
+   values change nothing. `serve.py` binds whatever `PORT` says
    (Railway injects one otherwise) and listens dual-stack (`::`), because
    Railway's healthchecks arrive over IPv6 — an IPv4-only bind reads as
    "service unavailable" from a process that is demonstrably up.
@@ -577,12 +577,13 @@ here, and changed nothing.
 What is already true of this branch, so you know what you are and aren't
 relying on:
 
-- **No passwords, ever.** Sign-in is GitHub OAuth; sessions are opaque random
+- **No passwords in production.** Sign-in is GitHub OAuth; sessions are opaque random
   tokens in HTTP-only cookies, with the row in Postgres as the source of truth
   so any session can be revoked server-side.
-- **The dev-only sign-in cannot exist in production.** `/api/auth/local` is
-  gated on `NODE_ENV === "development"`, `ENABLE_LOCAL_SIGNIN=1`, and no
-  configured OAuth app. It requires a same-origin POST from the sign-in form.
+- **The dev-only sign-ins cannot exist in production.** `/api/auth/local` and
+  `/api/auth/password` are gated on `NODE_ENV === "development"` plus
+  `ENABLE_LOCAL_SIGNIN=1` or `ENABLE_PASSWORD_SIGNIN=1`. Both require a
+  same-origin POST. Migrations still create an empty `password_logins` table.
 - **The worker is not on the internet.** No published port, and every acting
   endpoint additionally requires `WORKER_TOKEN` — it can re-sync any member's
   history and crawl Kattis, so reaching it must not be the same as being
@@ -599,6 +600,42 @@ Rotate a secret by changing it in `.env` and running
 `docker compose up -d`. Rotating `WORKER_TOKEN` needs both services restarted
 together, which that command does.
 
+## AI problem solver
+
+Optional and off by default. It adds techniques and hints to problems, and it
+**costs money** on your Anthropic account. Migration 011 adds its tables and
+changes no existing rows. Set these on the **worker** only:
+
+| Variable | What it does |
+|---|---|
+| `ANTHROPIC_API_KEY` | A key from the [Claude Console](https://platform.claude.com/settings/keys). |
+| `SOLVER_BUDGET_USD` | The most it may ever spend, in total and not per month. Raise it to continue. |
+| `SOLVER_CONTACT` | An email or URL of yours. Kattis requires bots to say who runs them, so Kattis problems wait until this is set. |
+| `SOLVER_MODEL` | Optional. `claude-opus-5-6` by default. Also `claude-opus-5-5`, `claude-sonnet-5-6`, `claude-haiku-5-5`. |
+
+**Start with a budget of 5** and read some hints before raising it. Each request
+is capped at $0.24 with the default model at batch prices. The real cost is
+usually well below that, but it has not been measured yet. After the first
+batches, `uv run python solver.py` in worker/ shows what was solved and spent,
+so you can work out the cost per problem.
+
+The worker sends up to 100 problems per sync interval as one batch, and stores
+the results on a later pass. Most batches finish within an hour. Problems people
+have worked on go first, then contest sets, then the rest. If the API is down,
+the worker logs `problem solver pass failed` and tries again later. Sync is not
+affected. `uv run python solver.py run` does one pass by hand.
+
+Batches are stored by Anthropic for 29 days, and Opus 5.6 needs an organization
+that allows 30-day retention. No member data is sent, only problems. The cap
+counts what this worker sends, so set a spend limit in the Console as well.
+
+**Kattis's rules.** Its [terms](https://open.kattis.com/contracts/current/tos)
+allow copying a statement only where a license on its page permits it, so only
+those statements are sent. The rest go by title. Statements are never stored.
+Its `robots.txt` also asks that content not be used to train AI. This does not
+train anything, but if you would rather not send statements to a model at all,
+leave `SOLVER_CONTACT` unset.
+
 ## Bootcamp and Open Kattis
 
 Use a separate worktree, an isolated Postgres database and a dedicated development
@@ -611,7 +648,10 @@ GitHub OAuth application. Its callback must match the preview origin plus
    the camp tables, score views, membership cleanup, judged job storage and
    submission triggers. It does not import existing manual solves into contests.
    Migration 010 adds the submission language and the view virtual contests are
-   scored from. It changes no existing rows.
+   scored from. It changes no existing rows. Migration 012 opens marathons and
+   5-hour rounds to anyone who submits. Existing registrations are kept, but
+   those without a submission disappear from the standings, finished rounds
+   included.
 2. Seed Codeforces once with `pnpm seed` and, optionally, archived sets with
    `pnpm seed:icpc`. Run a single worker for the database. The existing
    rate limiter covers the arena and periodic imports together. Set
@@ -638,7 +678,9 @@ GitHub OAuth application. Its callback must match the preview origin plus
    isolated client subprocesses with a five-minute timeout. The app never
    executes submitted code locally. Configure OS resource limits for the worker.
 5. Exercise a short sprint with two full teams. Check `camp_attempts`,
-   `camp_scores` and the live standings after sync. Verify a recurring marathon
+   `camp_scores` and the live standings after sync. In a 5-hour round, submit
+   from an unregistered full team and check that it appears after the
+   submission and not before. Verify a recurring marathon
    creates one successor with 60 rows in `camp_problems`. Watch for
    `Weekly draw failed` if a tag is exhausted. Seed more problems and restart
    the worker to retry the draw. Standalone web deployments without a running
@@ -690,10 +732,13 @@ short-lived test sessions. Use a disposable database, separate from real data.
 pnpm lint
 pnpm exec tsc --noEmit
 pnpm build
+pnpm test:arena
+pnpm test:auth
 pnpm test:bootcamp
 pnpm test:icpc
+pnpm test:techniques
 pnpm test:deploy
-PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py worker/test_bootcamp.py -v
+PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py worker/test_bootcamp.py worker/test_look.py worker/test_solver.py -v
 BOOTCAMP_TEST_ORIGIN=http://127.0.0.1:3368 worker/.venv/bin/python scripts/bootcamp-smoke.py
 ```
 
@@ -703,7 +748,9 @@ scheduling, scoring, league points and the API against `DATABASE_URL`.
 against the same database. Run the suites one after another, since they share it.
 `pnpm test:deploy` covers the Vercel build step, including a failed migration.
 It creates and drops its own databases on the server in `DATABASE_URL`.
-`worker/test_bootcamp.py` covers live polling, the weekly draw and Kattis
+`pnpm test:arena` covers who sees which submissions in a live race.
+`worker/test_look.py` covers the shared look at Codeforces: gaps, restarts, pace
+and when it uses the database. `worker/test_bootcamp.py` covers who is watched, the weekly draw and Kattis
 submission rules.
 
 The smoke test expects a running preview on the stated port. The Kattis

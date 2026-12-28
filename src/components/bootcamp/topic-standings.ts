@@ -1,6 +1,6 @@
 import type { Problem, Run, Score } from "@/lib/bootcamp";
 
-// The round payload already contains attempts for all registered teams.
+// The round payload already contains attempts for all listed teams.
 // A problem contributes at most once to an entry, even across teammates.
 export function topicStandings(
   tag: string,

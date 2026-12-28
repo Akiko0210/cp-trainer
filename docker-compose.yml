@@ -63,6 +63,10 @@ services:
       WORKER_TOKEN: ${WORKER_TOKEN}
       SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-30}
       KATTIS_CREDENTIAL_KEY: ${KATTIS_CREDENTIAL_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SOLVER_BUDGET_USD: ${SOLVER_BUDGET_USD:-}
+      SOLVER_CONTACT: ${SOLVER_CONTACT:-}
+      SOLVER_MODEL: ${SOLVER_MODEL:-}
     # Also no ports: the worker is internal. Its endpoints re-sync any member's
     # history and crawl Kattis, and the token is a second lock, not the first.
 

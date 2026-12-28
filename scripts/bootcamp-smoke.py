@@ -92,6 +92,7 @@ for captain, name in [(0, "Byte Club"), (3, "Moonshots")]:
         assert sorted(responses) == [200, 409], responses
     api(captain + 2, "accept", id=api(captain + 2)["invitations"][0]["id"])
 print("Two full teams, invite privacy, concurrent acceptance and capacity passed")
+sql("update camp_seats set joined_at=now()-interval '1 day' where guild_id=%s", (gid,))
 start = sql("select now()+interval '1 day'").fetchone()[0].isoformat()
 api(1, "schedule", status=409)
 for mode in ["sprint", "marathon", "icpc", "solo"]:
@@ -106,11 +107,11 @@ for mode in ["sprint", "marathon", "icpc", "solo"]:
         count=8,
     )["selected"]
     assert not api(2, round=rid)["problems"]
+    # Sprints register. Everything else is entered by submitting.
     for captain in [0, 3]:
-        api(captain, "register", id=rid)
+        api(captain, "register", id=rid, status=200 if mode == "sprint" else 409)
         api(captain, "register", id=rid, status=409)
-    if mode != "solo":
-        api(1, "register", id=rid, status=409)
+    api(1, "register", id=rid, status=409)
     sql(
         """update camp_rounds set starts=now()-interval '45 minutes',
         ends=now()-interval '45 minutes'+(ends-starts) where id=%s""",
@@ -145,6 +146,8 @@ for mode in ["sprint", "marathon", "icpc", "solo"]:
             (users[i], problems[pos]["id"], minute, verdict, rid),
         )
 
+    listed = {s["name"] for s in api(0, round=rid)["scores"] if s["round_id"] == rid}
+    assert listed == ({"Byte Club", "Moonshots"} if mode == "sprint" else set()), listed
     attempt(6, 0, 1)
     attempt(0, 0, 4, "WRONG_ANSWER")
     attempt(0, 0, 8, "WRONG_ANSWER")
@@ -159,7 +162,7 @@ for mode in ["sprint", "marathon", "icpc", "solo"]:
     ours = next(s for s in board["scores"] if s["mine"] and s["round_id"] == rid)
     assert ours["solves"] == (3 if mode == "marathon" else 1), ours
     assert ours["firsts"] == (2 if mode == "marathon" else 0), ours
-    assert ours["place"] == (1 if mode == "marathon" else 2), ours
+    assert ours["place"] == {"marathon": 1, "solo": 4}.get(mode, 2), ours
     if mode == "sprint":
         attempt(0, 1, 15)
         attempt(3, 1, 15)

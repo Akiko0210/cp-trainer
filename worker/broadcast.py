@@ -169,6 +169,10 @@ class Broadcaster:
         if not self._subs:
             self._idle = asyncio.create_task(self._idle_close())
 
+    def viewers(self) -> set[int]:
+        """Users with the app open. A tab hidden for a minute drops its stream."""
+        return {uid for _, _, uid in self._subs if uid is not None}
+
     async def _idle_close(self) -> None:
         await asyncio.sleep(IDLE_CLOSE_S)
         if not self._subs and self._listener is not None:

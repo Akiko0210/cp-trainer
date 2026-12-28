@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Crown } from "../guild-ui";
 import { useGuildLive } from "../GuildLive";
+import Leaderboard from "../Leaderboard";
 import { Metric, TeamMark, TeamRow } from "./TeamRow";
 import styles from "./League.module.css";
 import type { CampData, Round, Score } from "@/lib/bootcamp";
@@ -193,6 +194,55 @@ function Results({ team }: { team: RankedTeam }) {
 }
 
 export function League({
+  data,
+  teamId,
+  me,
+}: {
+  data: CampData;
+  teamId: number | null;
+  me: number;
+}) {
+  const [people, setPeople] = useState(false);
+  const teams = useMemo(() => {
+    const names = new Map(data.teams.map((t) => [t.id, t.name]));
+    return new Map(
+      data.members.flatMap((m) => {
+        const name = m.team !== null && names.get(m.team);
+        return name ? [[m.id, name] as const] : [];
+      }),
+    );
+  }, [data]);
+  return (
+    <>
+      <div
+        className="mb-4 flex gap-5 border-b border-line"
+        role="group"
+        aria-label="League view"
+      >
+        {["Teams", "Members"].map((name, i) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={people === !!i}
+            className="-mb-px border-b-2 border-transparent pb-2 text-sm text-muted transition-colors hover:text-ink aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-ink"
+            onClick={() => setPeople(!!i)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {people ? (
+        <section aria-label="Member leaderboard">
+          <Leaderboard meId={me} teams={teams} controls={false} />
+        </section>
+      ) : (
+        <TeamLeague data={data} teamId={teamId} />
+      )}
+    </>
+  );
+}
+
+function TeamLeague({
   data,
   teamId,
 }: {

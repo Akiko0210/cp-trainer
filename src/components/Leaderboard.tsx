@@ -6,6 +6,7 @@ import Select from "./Select";
 import { Avatar, Crown, Medal } from "./guild-ui";
 import { useRankMotion } from "./useRankMotion";
 import type { GuildActivity, Standing } from "@/lib/guild-queries";
+import { guildHue } from "@/lib/guild-brand";
 import { CATEGORIES, daysAgo } from "@/lib/taxonomy";
 
 /*
@@ -42,16 +43,24 @@ const BOARDS = [
 export default function Leaderboard({
   meId,
   initial,
+  teams,
+  controls = true,
 }: {
   meId: number;
-  initial: Payload;
+  /** Left out when the page did not load the board. It then fetches its own. */
+  initial?: Payload;
+  /** Team names by member. Given in a bootcamp, where each row shows its team. */
+  teams?: ReadonlyMap<number, string>;
+  /** Without controls the board stays on overall ability. */
+  controls?: boolean;
 }) {
   const guildFetch = useGuildFetch();
   const { version, live, pulse } = useGuildLive();
   const [board, setBoard] = useState<string>("elo");
   const [category, setCategory] = useState<string>("");
-  const [fetched, setFetched] = useState<Payload>(initial);
-  const useInitial = version === 0 && board === "elo" && !category;
+  const [fetched, setFetched] = useState(initial);
+  const [failed, setFailed] = useState(false);
+  const useInitial = !!initial && version === 0 && board === "elo" && !category;
   const data = useInitial ? initial : fetched;
 
   useEffect(() => {
@@ -62,6 +71,7 @@ export default function Leaderboard({
       const params = new URLSearchParams({ board });
       if (category) params.set("category", category);
       const res = await guildFetch(`/api/guild/standings?${params}`);
+      if (!cancelled) setFailed(!res.ok);
       if (!res.ok) return;
       const payload: Payload = await res.json();
       if (!cancelled) setFetched(payload);
@@ -73,6 +83,13 @@ export default function Leaderboard({
     };
   }, [board, category, version, useInitial, guildFetch]);
 
+  if (!data)
+    return (
+      <p role="status" className="py-10 text-center text-sm text-muted">
+        {failed ? "Couldn't load the members. Reload to try again." : "Loading members…"}
+      </p>
+    );
+
   const ranked = data.standings;
   const myRank = ranked.findIndex((s) => s.user_id === meId) + 1;
 
@@ -80,30 +97,36 @@ export default function Leaderboard({
     <div className="flex flex-col gap-4">
       {/* ---- controls ---- */}
       <div className="flex flex-wrap items-center gap-2">
-        <div
-          role="tablist"
-          aria-label="Leaderboard"
-          className="flex gap-1 rounded-(--radius-chip) bg-card-2 p-1"
-        >
-          {BOARDS.map((b) => (
-            <button
-              key={b.id}
-              role="tab"
-              aria-selected={board === b.id}
-              title={b.hint}
-              onClick={() => setBoard(b.id)}
-              className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
-                board === b.id
-                  ? "bg-card font-medium text-ink shadow-sm"
-                  : "text-muted hover:text-ink"
-              }`}
-            >
-              {b.label}
-            </button>
-          ))}
-        </div>
+        {controls ? (
+          <div
+            role="tablist"
+            aria-label="Leaderboard"
+            className="flex gap-1 rounded-(--radius-chip) bg-card-2 p-1"
+          >
+            {BOARDS.map((b) => (
+              <button
+                key={b.id}
+                role="tab"
+                aria-selected={board === b.id}
+                title={b.hint}
+                onClick={() => setBoard(b.id)}
+                className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                  board === b.id
+                    ? "bg-card font-medium text-ink shadow-sm"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                {b.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-muted">
+            Ranked by ability, estimated from what you solve and what you miss.
+          </p>
+        )}
 
-        {board === "elo" && (
+        {controls && board === "elo" && (
           <Select
             ariaLabel="Narrow to one area"
             className="w-48"
@@ -136,7 +159,7 @@ export default function Leaderboard({
         </span>
       </div>
 
-      <Rows rows={ranked} meId={meId} board={board} />
+      <Rows rows={ranked} meId={meId} board={board} teams={teams} />
 
       {/* Your own position, always reachable even in a long roster. */}
       {myRank > 0 && (
@@ -191,10 +214,12 @@ function Rows({
   rows,
   meId,
   board,
+  teams,
 }: {
   rows: Standing[];
   meId: number;
   board: string;
+  teams?: ReadonlyMap<number, string>;
 }) {
   // FLIP + delta badges, shared with the compact category board.
   const { containerRef, deltas } = useRankMotion<HTMLOListElement>(rows);
@@ -258,15 +283,20 @@ function Rows({
                   </span>
                 )}
               </div>
-              <div className="num mt-0.5 flex items-center gap-2 text-[11px] text-muted">
-                {s.cf_handle ? (
-                  <>
-                    <span className="truncate">{s.cf_handle}</span>
-                    {s.cf_rating != null && <span>· cf {s.cf_rating}</span>}
-                  </>
-                ) : (
-                  <span className="font-sans">Codeforces handle not linked</span>
-                )}
+              <div className={teams && "mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted"}>
+                {teams && <TeamTag name={teams.get(s.user_id)} />}
+                <div className="num mt-0.5 flex min-w-0 items-center gap-2 text-[11px] text-muted">
+                  {s.cf_handle ? (
+                    <>
+                      <span className="truncate">{s.cf_handle}</span>
+                      {s.cf_rating != null && (
+                        <span className="shrink-0">· cf {s.cf_rating}</span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="font-sans">Codeforces handle not linked</span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -301,6 +331,24 @@ function Rows({
         );
       })}
     </ol>
+  );
+}
+
+function TeamTag({ name }: { name?: string }) {
+  if (!name) return <span className="font-sans">No team</span>;
+  const hue = guildHue(name);
+  return (
+    <span
+      title={"Team " + name}
+      className="max-w-full truncate rounded-full border px-2 py-0.5 font-sans leading-tight font-medium text-ink"
+      style={{
+        borderColor: `oklch(0.62 0.16 ${hue} / 0.45)`,
+        backgroundColor: `oklch(0.62 0.16 ${hue} / 0.12)`,
+      }}
+    >
+      <span className="sr-only">Team </span>
+      {name}
+    </span>
   );
 }
 

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import Leaderboard from "../../src/components/Leaderboard.tsx";
 import { indexResults, problemLink, Standings } from "../../src/components/bootcamp/Board.tsx";
 import { difficulty, lasts } from "../../src/components/bootcamp/Controls.tsx";
 import { clock, phase, Rounds } from "../../src/components/bootcamp/Bootcamp.tsx";
@@ -80,6 +81,37 @@ describe("league table", () => {
 
   test("an empty bootcamp has an empty table", () => {
     assert.deepEqual(standings(data({ teams: [] }), "all"), []);
+  });
+});
+
+describe("member leaderboard", () => {
+  const person = (user_id, display_name) => ({
+    user_id, display_name, github_login: null, avatar_url: null, cf_handle: "cf" + user_id, cf_rating: 1500,
+    role: "member", value: 1600 - user_id, solved_30d: 4, streak: 2, se: 80, trend: null, crowns: 0, linked: true,
+  });
+  const initial = { standings: [person(1, "Luna"), person(2, "Max")], activity: [] };
+  const show = (props) => renderToStaticMarkup(createElement(Leaderboard, { meId: 2, initial, ...props }));
+
+  test("in a bootcamp, shows each member's team and nothing to select", () => {
+    const html = show({ teams: new Map([[1, "Bees"]]), controls: false });
+    const [luna, max] = html.split("<li").slice(1);
+    assert.match(luna, /Luna.*title="Team Bees"/);
+    assert.match(max, /Max.*No team/);
+    assert.doesNotMatch(html, /<button|role="tab|<select|combobox/);
+  });
+
+  test("in a club guild, keeps its controls and has no team tags", () => {
+    const html = show({});
+    for (const label of ["Ability", "Streak", "Solved · 30d", "All areas"]) assert.ok(html.includes(label), label);
+    assert.doesNotMatch(html, /Team |No team/);
+  });
+
+  test("the league opens on teams, with members one click away", () => {
+    const input = { now: NOW, teams: [{ id: 1, name: "Ants" }], members: [], rounds: [], scores: [] };
+    const html = renderToStaticMarkup(createElement(League, { data: input, teamId: 1, me: 1 }));
+    assert.match(html, /aria-pressed="true"[^>]*>Teams</);
+    assert.match(html, /aria-pressed="false"[^>]*>Members</);
+    assert.match(html, /aria-label="League standings"/);
   });
 });
 

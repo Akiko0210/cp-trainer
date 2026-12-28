@@ -71,7 +71,8 @@ Sync now, verdict re-check), authenticated by a shared token.
   sync card says **stale** when nothing has completed for two hours instead of
   claiming "up to date" forever (§7.2).
 - **Practice beyond Codeforces.** 165 classified ICPC contest sets (§10.2) with
-  timer-based solve tracking that respects Kattis's no-scraping rules (§10.1);
+  5-hour virtual contests judged by Kattis from the member's own account, without
+  scraping anyone's solve state (§10.1);
   mistake tagging feeds a review queue and the recommender.
 - **A club, not just a user.** Guilds with speakable invite codes, live
   champions per category ranked on improvement rather than recency, and
@@ -762,11 +763,13 @@ fix.
 ### 10.1 Kattis cannot be mirrored, by rule
 
 > **Kept ICPC practice within a third party's stated boundaries**, by sourcing solve
-> state from this app's own timer rather than scraping.
+> state from submissions made through this app rather than scraping.
 
 - **Constraint.** Kattis has **no public API**, and its `robots.txt` disallows
-  `/users` and `/submissions`. Solves are recorded as `submissions` rows with
-  `source='manual'`, so every solved-check works unchanged while staying auditable.
+  `/users` and `/submissions`. Code sent from here goes through Kattis's official
+  client with the member's own key, and its verdict is stored with
+  `source='kattis_cli'`. A solve marked by hand gets `source='manual'`, so every
+  solved-check works unchanged while staying auditable.
 - **Model boundary.** ICPC problems stay **out** of the mastery model deliberately —
   Kattis carries no topic tags and its 1–10 difficulty is not CF-comparable, so mixing
   it in would corrupt a calibrated scale. Mistake tags from ICPC sessions *do* feed
@@ -838,7 +841,8 @@ Not omissions — decisions, with the schema already accommodating them.
 
 - **ICPC/NAC curated grind modes** — a hand-built `contest → topic` mapping, so a
   category page could recommend "the DP problems from past NAC sets".
-- **Shared virtual contests.** `contest_sessions.user_id` is a single person today.
+- **Shared virtual contests.** `contest_sessions.user_id` is a single person today,
+  and guildmates appear on the scoreboard as replays of their own runs.
   Making a Kattis set a room several guildmates share is the one feature where a
   leaderboard would be *genuinely* real-time — every solve is written by this app
   rather than fetched from a judge, so it reaches other screens in well under a

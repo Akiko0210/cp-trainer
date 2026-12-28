@@ -9,4 +9,13 @@ export async function cookies() {
   };
 }
 export const after = () => {};
-export class NextResponse extends Response {}
+/** Its cookies land in the same jar, as they would in the browser's next request. */
+export class NextResponse extends Response {
+  cookies = { set: (name, value) => void jar.set(name, value) };
+  static json(body, init) {
+    return new NextResponse(JSON.stringify(body), init);
+  }
+  static redirect(url, status = 307) {
+    return new NextResponse(null, { status, headers: { Location: String(url) } });
+  }
+}

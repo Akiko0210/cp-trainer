@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Board, Standings } from "./Board";
 import { Insights } from "./SolveGraph";
+import { entryFor, type Entry } from "./entry";
 
 export function phase(r: Round, now: number) {
   return +new Date(r.starts) > now
@@ -49,6 +50,21 @@ function Countdown({ target, now }: { target: number; now: number }) {
     return () => clearInterval(timer);
   }, []);
   return <span className="num text-lg">{clock(target - now - elapsed)}</span>;
+}
+function EntryNote({ entry }: { entry?: Entry }) {
+  return entry?.note ? (
+    <p className="mt-3 rounded-lg bg-accent-soft p-3">
+      {entry.note}{" "}
+      {entry.link && (
+        <Link
+          className="font-medium text-accent-dk hover:underline"
+          href={entry.link.href}
+        >
+          {entry.link.label}
+        </Link>
+      )}
+    </p>
+  ) : null;
 }
 const pathFor = (id: number) => "/guild/rounds/" + id;
 function Rounds({ data }: { data: CampData }) {
@@ -94,6 +110,11 @@ function Rounds({ data }: { data: CampData }) {
                             />
                           </p>
                         </div>
+                        {!mine && group === "Live" && r.mode !== "sprint" && (
+                          <span className="text-sm text-accent-dk">
+                            Open to join
+                          </span>
+                        )}
                         {mine && (
                           <span className="text-sm tabular-nums">
                             {upcoming
@@ -276,6 +297,8 @@ export default function Bootcamp({
   const mine = scores.find((s) => s.mine);
   const upcoming = round && phase(round, data.now) === "Upcoming";
   const solo = round?.mode === "solo";
+  const sprint = round?.mode === "sprint";
+  const entry = round && entryFor(data, round, user);
 
   const tabs = round
     ? ["Problems", "Standings", "Insights"]
@@ -303,7 +326,7 @@ export default function Bootcamp({
     );
   const finished = round && phase(round, data.now) === "Finished";
   const canSync =
-    mine &&
+    entry?.playing &&
     round?.judge === "cf" &&
     data.worker &&
     !upcoming &&
@@ -341,7 +364,13 @@ export default function Bootcamp({
               <span>
                 ·{" "}
                 {mine?.name ??
-                  (upcoming ? formats[round.mode][0] : "Spectating")}
+                  (upcoming
+                    ? formats[round.mode][0]
+                    : !entry?.playing
+                      ? "Spectating"
+                      : solo
+                        ? me.name
+                        : team?.name)}
               </span>
               {!finished && !data.worker && <span>· Live sync offline</span>}
             </div>
@@ -408,6 +437,7 @@ export default function Bootcamp({
           {notice}
         </p>
       )}
+      {round && !upcoming && !creating && <EntryNote entry={entry} />}
       <fieldset
         disabled={busy}
         className="min-w-0 space-y-4 disabled:opacity-70"
@@ -431,8 +461,15 @@ export default function Bootcamp({
                   {round.judge === "cf" ? "Codeforces" : "Kattis"}
                 </h2>
                 <p className="mt-1 text-muted">{formats[round.mode][2]}</p>
+                {!sprint && (
+                  <p className="mt-3">
+                    No registration needed. Once it starts, submit any time
+                    before it ends to take part.
+                  </p>
+                )}
+                {!sprint && !entry?.playing && <EntryNote entry={entry} />}
                 <div className="mt-4 flex flex-wrap items-center gap-2">
-                  {solo || me.captain ? (
+                  {!sprint ? null : me.captain ? (
                     <button
                       className={action}
                       onClick={() =>
@@ -441,17 +478,13 @@ export default function Bootcamp({
                         })
                       }
                     >
-                      {mine
-                        ? "Withdraw entry"
-                        : solo
-                          ? "Register"
-                          : "Register team"}
+                      {mine ? "Withdraw entry" : "Register team"}
                     </button>
                   ) : (
                     <p>
                       {team
                         ? "Your captain registers the team."
-                        : "Join a team of three to register."}
+                        : "Join or create a team to register."}
                     </p>
                   )}
                   {admin && (
@@ -469,18 +502,19 @@ export default function Bootcamp({
                   )}
                 </div>
               </div>
-              <h2 className="font-medium">
-                Registered {solo ? "players" : "teams"} ({scores.length})
-              </h2>
+              {sprint && (
+                <h2 className="font-medium">
+                  Registered teams ({scores.length})
+                </h2>
+              )}
               {scores.map((s) => (
                 <div key={s.id} className="border-t border-line py-2">
                   <strong>{s.name}</strong>
-                  {!solo &&
-                    " · " +
-                      data.players
-                        .filter((p) => p.entry === s.id)
-                        .map((p) => p.name)
-                        .join(", ")}
+                  {" · " +
+                    data.players
+                      .filter((p) => p.entry === s.id)
+                      .map((p) => p.name)
+                      .join(", ")}
                 </div>
               ))}
             </>
@@ -503,7 +537,13 @@ export default function Bootcamp({
               }}
             />
           ) : (
-            <Board data={data} round={round} scores={scores} />
+            <Board
+              data={data}
+              round={round}
+              scores={scores}
+              playing={!!entry?.playing}
+              me={me.id}
+            />
           )
         ) : tab === "Manage" && admin ? (
           <Manage me={me} data={data} run={run} />

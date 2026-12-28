@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   }
 
   await sweepArena(guild.id);
-  const contests = await getContests(guild.id);
+  const contests = await getContests(guild.id, user.id);
   return NextResponse.json(
     { ...contests, detectable: workerConfigured() },
     { headers: { "Cache-Control": "no-store" } },

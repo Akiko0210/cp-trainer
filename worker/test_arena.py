@@ -558,28 +558,26 @@ def test_status(conn, fx) -> None:
     print("loop status")
     u1, u2 = fx["users"][:2]
     bid = make_battle(conn, fx, [u1, u2], starts_in_s=3600)
-    st = arena._status(conn)
+    st = arena._status(conn, set())
     starts_at = row(conn, "select starts_at from battles where id = %s", bid)["starts_at"]
     check_true("a scheduled battle sets a wake no later than its start",
                st.next_wake is not None and st.next_wake <= starts_at)
     run(conn, "update battles set status = 'active', starts_at = now() where id = %s", bid)
-    st = arena._status(conn)
+    st = arena._status(conn, set())
     check("active battle with nobody matched is not live (may sleep)", st.live, False)
     queue(conn, bid, u1, u2)
     arena._matchmake(conn)
-    st = arena._status(conn)
+    st = arena._status(conn, set())
     check("a running match is live", st.live, True)
-    check("no bullet duel: normal cadence", st.bullet, False)
     did = make_bullet(conn, fx, fx["users"][2], fx["users"][3])
     run(conn, "update duels set status = 'active', started_at = now(),"
               " deadline_at = now() + interval '5 minutes' where id = %s", did)
-    st = arena._status(conn)
-    check("a live bullet duel tightens the cadence", st.bullet, True)
-    check("bullet players are polled first",
-          arena._watchers(conn)[0]["id"] in (fx["users"][2], fx["users"][3]), True)
     check("only matched battle players are watched",
-          sorted(w["id"] for w in arena._watchers(conn)),
+          sorted(p.id for p in arena._players(conn, set())),
           sorted([u1, u2, fx["users"][2], fx["users"][3]]))
+    st = arena._status(conn, set())
+    deadline = row(conn, "select deadline_at from duels where id = %s", did)["deadline_at"]
+    check("the next bell is the earliest one", st.next_wake, deadline)
     run(conn, "delete from duels where id = %s", did)
     run(conn, "delete from battles where id = %s", bid)
 

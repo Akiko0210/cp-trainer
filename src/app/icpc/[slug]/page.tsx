@@ -1,17 +1,26 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getOpenSession, getSetDetail } from "@/lib/icpc-queries";
+import {
+  getContest,
+  getLastSessionId,
+  getOpenSession,
+  getSetDetail,
+} from "@/lib/icpc-queries";
 import { getCurrentUser } from "@/lib/queries";
+import ContestRoom from "./ContestRoom";
+import Results from "./Results";
 import SetClient from "./SetClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function SetPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ p?: string }>;
 }) {
-  const { slug } = await params;
+  const [{ slug }, { p: tab }] = await Promise.all([params, searchParams]);
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
 
@@ -21,6 +30,8 @@ export default async function SetPage({
   const open = await getOpenSession(user.id);
   // Only treat the session as this set's contest if it actually is.
   const session = open && open.set_id === detail.set.id ? open : null;
+  const shown = session?.id ?? (await getLastSessionId(user.id, detail.set.id));
+  const contest = shown ? await getContest(user.id, shown) : null;
 
   return (
     <div className="pt-6">
@@ -48,12 +59,26 @@ export default async function SetPage({
         </div>
       )}
 
-      <SetClient
-        set={detail.set}
-        problems={detail.problems}
-        session={session}
-        otherContestRunning={!!open && !session}
-      />
+      {session && contest && !contest.over ? (
+        <ContestRoom
+          key={contest.id}
+          user={user.id}
+          set={detail.set}
+          problems={detail.problems}
+          initial={contest}
+          tab={tab}
+        />
+      ) : (
+        <SetClient
+          set={detail.set}
+          problems={detail.problems}
+          otherContestRunning={!!open && !session}
+        >
+          {contest && (
+            <Results key={contest.id} initial={contest} problems={detail.problems} />
+          )}
+        </SetClient>
+      )}
     </div>
   );
 }

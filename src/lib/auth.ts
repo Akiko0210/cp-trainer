@@ -10,7 +10,8 @@ import { one, q } from "./db";
   Why GitHub and not passwords: this is a club tool, and storing other people's
   password hashes is a liability with no upside when every competitive
   programmer already has a GitHub account. Nothing secret about a member is
-  ever stored here — only their GitHub id, login and avatar.
+  ever stored here — only their GitHub id, login and avatar. (Local testing can
+  turn on throwaway email and password accounts: see passwordSignInEnabled.)
 
   Sessions are an opaque random token in an HTTP-only cookie, with the row in
   Postgres as the source of truth so a session can be revoked server-side.
@@ -36,9 +37,13 @@ export function oauthConfigured(): boolean {
   return !!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET);
 }
 
+// Both are for testing in `next dev`. A production build can't turn them on.
 export function localSignInEnabled(): boolean {
-  return process.env.NODE_ENV === "development" &&
-    process.env.ENABLE_LOCAL_SIGNIN === "1" && !oauthConfigured();
+  return process.env.NODE_ENV === "development" && process.env.ENABLE_LOCAL_SIGNIN === "1";
+}
+
+export function passwordSignInEnabled(): boolean {
+  return process.env.NODE_ENV === "development" && process.env.ENABLE_PASSWORD_SIGNIN === "1";
 }
 
 export function authorizeUrl(state: string, origin: string): string {
@@ -101,9 +106,13 @@ export async function upsertGithubUser(profile: {
   );
   if (!existing) {
     const orphan = await one<{ id: number; n: number }>(
-      `select id, (select count(*) from users where github_id is null)::int as n
-       from users where github_id is null and cf_handle is not null
-       order by id limit 1`,
+      // An email account belongs to whoever knows its password, so never adopt one.
+      `with local as (
+         select id, cf_handle from users u where github_id is null
+           and not exists (select from password_logins p where p.user_id = u.id)
+       )
+       select id, (select count(*) from local)::int as n
+       from local where cf_handle is not null order by id limit 1`,
     );
     if (orphan && orphan.n === 1) {
       await q(

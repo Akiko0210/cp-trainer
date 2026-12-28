@@ -11,6 +11,7 @@ import {
   useArenaAlerts,
   useFeedAlerts,
 } from "./live-feed";
+import Submissions from "./Submissions";
 import type { Duel } from "@/lib/arena-queries";
 
 /*
@@ -134,6 +135,10 @@ export default function BulletDuelView({
           Picking the next problem…
         </p>
       )}
+
+      <div className="mt-3">
+        <Submissions items={duel.attempts ?? []} meId={meId} first={3} />
+      </div>
 
       {/* ---- rounds taken ---- */}
       {closed.length > 0 && (

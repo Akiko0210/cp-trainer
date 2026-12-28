@@ -443,6 +443,7 @@ export type Recommendation = CatalogProblem & {
   topic_slug: string;
   topic_name: string;
   target_rating: number;
+  has_hint: boolean;
   why: string;
 };
 
@@ -509,7 +510,9 @@ export async function recommend(
        group by p.id
      )
      select c.*, t.slug as topic_slug, t.name as topic_name,
-            (select est from target) as target_rating
+            (select est from target) as target_rating,
+            exists (select 1 from problem_solutions h
+                    where h.problem_id = c.id and h.outline is not null) as has_hint
      from cands c, topic t
      where c.rating between (select est from target) - 100
                         and (select est from target) + 300
@@ -617,11 +620,14 @@ export type OpenAttempt = {
   external_id: string;
   url: string;
   rating: number | null;
+  has_hint: boolean;
 };
 
 export async function getOpenAttempt(userId: number): Promise<OpenAttempt | null> {
   return one<OpenAttempt>(
-    `select a.id, a.problem_id, a.started_at, p.title, p.external_id, p.url, p.rating
+    `select a.id, a.problem_id, a.started_at, p.title, p.external_id, p.url, p.rating,
+            exists (select 1 from problem_solutions h
+                    where h.problem_id = p.id and h.outline is not null) as has_hint
      from attempts a join problem_catalog p on p.id = a.problem_id
      where a.user_id = $1 and a.ended_at is null
      order by a.started_at desc limit 1`,

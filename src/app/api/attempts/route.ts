@@ -7,21 +7,10 @@ import { getCurrentUser, getOpenAttempt } from "@/lib/queries";
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "No user yet." }, { status: 404 });
-  const { problemId, inSession } = await req.json().catch(() => ({}));
+  const { problemId } = await req.json().catch(() => ({}));
   if (!problemId) {
     return NextResponse.json({ error: "problemId required." }, { status: 400 });
   }
-
-  // Inside a virtual contest, the attempt is filed against that session so its
-  // splits are measured from the contest start.
-  const sessionId = inSession
-    ? (
-        await one<{ id: number }>(
-          "select id from contest_sessions where user_id = $1 and ended_at is null",
-          [user.id],
-        )
-      )?.id ?? null
-    : null;
 
   // One problem in progress at a time: park any previous unfinished attempt.
   await one(
@@ -31,9 +20,9 @@ export async function POST(req: Request) {
   );
 
   const attempt = await one<{ id: number; started_at: string }>(
-    `insert into attempts (user_id, problem_id, started_at, session_id)
-     values ($1, $2, now(), $3) returning id, started_at`,
-    [user.id, problemId, sessionId],
+    `insert into attempts (user_id, problem_id, started_at)
+     values ($1, $2, now()) returning id, started_at`,
+    [user.id, problemId],
   );
   return NextResponse.json(attempt);
 }

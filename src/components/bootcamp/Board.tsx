@@ -4,6 +4,7 @@ import type { CampData, Problem, Round, Score, Run } from "@/lib/bootcamp";
 import { topic, field } from "./Controls";
 import { topicStandings } from "./topic-standings";
 import { elapsed } from "./SolveGraph";
+import Submissions from "../Submissions";
 
 type Props = { data: CampData; round: Round; scores: Score[] };
 export function indexResults(runs: Run[]) {
@@ -22,12 +23,12 @@ export function indexResults(runs: Run[]) {
   return result;
 }
 
-export function problemLink(p: Problem, round: Round, registered: boolean) {
+export function problemLink(p: Problem, round: Round, playing: boolean) {
   if (round.judge === "cf") return p.url;
   return (
     "/icpc/kattis?problem=" +
     encodeURIComponent(p.url) +
-    (registered ? "&round=" + round.id : "")
+    (playing ? "&round=" + round.id : "")
   );
 }
 
@@ -75,12 +76,13 @@ function TopicCard({
   return (
     <div
       className={
-        "contents min-[860px]:flex min-[860px]:min-w-0 min-[860px]:flex-col min-[860px]:rounded-xl min-[860px]:border " +
+        "contents min-[860px]:relative min-[860px]:flex min-[860px]:min-w-0 min-[860px]:flex-col min-[860px]:rounded-xl min-[860px]:border " +
         (active
           ? "min-[860px]:border-accent min-[860px]:bg-accent-soft"
           : "min-[860px]:border-line min-[860px]:hover:bg-card")
       }
     >
+      {/* On wide screens this covers the whole card, under the standings link. */}
       <button
         aria-pressed={active}
         aria-label={
@@ -89,7 +91,7 @@ function TopicCard({
           (mine ? mine.solves + " / " + total : total + " problems")
         }
         onClick={select}
-        className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-line px-1.5 py-2.5 text-left min-[400px]:px-2.5 aria-pressed:border-accent aria-pressed:bg-accent-soft min-[860px]:rounded-b-none min-[860px]:border-0 min-[860px]:p-4 min-[860px]:pb-2"
+        className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-line px-1.5 py-2.5 text-left min-[400px]:px-2.5 aria-pressed:border-accent aria-pressed:bg-accent-soft min-[860px]:rounded-b-none min-[860px]:border-0 min-[860px]:p-4 min-[860px]:pb-2 min-[860px]:after:absolute min-[860px]:after:inset-0"
       >
         <span className="flex w-full grow flex-col justify-between gap-1 text-xs font-medium min-[1140px]:flex-row min-[1140px]:flex-wrap min-[1140px]:items-baseline sm:text-sm">
           <span className="[overflow-wrap:anywhere]">
@@ -131,7 +133,7 @@ function TopicCard({
       </button>
       <div
         className={
-          "relative order-last col-span-full flex-1 flex-col rounded-xl border border-line bg-card px-2 py-1 min-[860px]:order-none min-[860px]:rounded-none min-[860px]:border-0 min-[860px]:bg-transparent min-[860px]:px-2.5 min-[860px]:pt-0 " +
+          "order-last col-span-full flex-1 flex-col rounded-xl border border-line bg-card px-2 py-1 min-[860px]:order-none min-[860px]:rounded-none min-[860px]:border-0 min-[860px]:bg-transparent min-[860px]:px-2.5 min-[860px]:pt-0 " +
           (active ? "flex" : "hidden min-[860px]:flex")
         }
       >
@@ -173,7 +175,7 @@ function TopicCard({
             ))}
           </ol>
         ) : (
-          <p className="p-2 text-xs text-muted">No registered teams.</p>
+          <p className="p-2 text-xs text-muted">No submissions yet.</p>
         )}
         {rows.length > 0 && (
           <button
@@ -191,7 +193,7 @@ function TopicCard({
                 : "")
             }
             onClick={() => dialog.current?.showModal()}
-            className="flex w-full items-center justify-between gap-2 px-2 py-2 text-xs font-medium text-accent-dk after:absolute after:inset-0 hover:underline"
+            className="relative flex items-center gap-1 self-start rounded-md px-2 py-2 text-xs font-medium text-accent-dk hover:underline"
           >
             <span>Full standings</span>
             <svg
@@ -262,14 +264,37 @@ function TopicCard({
             </tbody>
           </table>
         ) : (
-          <p className="text-muted">No registered teams.</p>
+          <p className="text-muted">No submissions yet.</p>
         )}
       </dialog>
     </div>
   );
 }
 
-export function Board({ data, round, scores }: Props) {
+/** Everyone's submissions in the round, newest first. */
+export function submissionFeed(data: CampData, scores: Score[]) {
+  const titles = new Map(data.problems.map((p) => [p.id, p.title]));
+  const teams = new Map(scores.map((s) => [s.id, s.team_id === null ? null : s.name]));
+  return data.runs
+    .map((r, id) => ({
+      id,
+      user_id: r.player,
+      name: r.member,
+      verdict: r.verdict,
+      submitted_at: r.sent,
+      label: [teams.get(r.entry), titles.get(r.problem)].filter(Boolean).join(" · "),
+    }))
+    .reverse()
+    .slice(0, 30);
+}
+
+export function Board({
+  data,
+  round,
+  scores,
+  playing,
+  me,
+}: Props & { playing: boolean; me: number }) {
   const marathon = round.mode === "marathon";
   const sprint = round.mode === "sprint";
   const params = useSearchParams();
@@ -281,7 +306,7 @@ export function Board({ data, round, scores }: Props) {
   const [opened, setOpened] = useState<number>();
   const mine = scores.find((s) => s.mine);
   const results = indexResults(data.runs);
-  const allowEntry = !!mine && data.now < +new Date(round.ends) + 604800000;
+  const allowEntry = playing && data.now < +new Date(round.ends) + 604800000;
   const rows = data.problems.map((p) => {
     const info = results.get(p.id);
     const attempts = info?.attempts.filter((a) => a.entry === mine?.id) ?? [];
@@ -291,7 +316,7 @@ export function Board({ data, round, scores }: Props) {
   });
   const filters = [
     "All",
-    ...(mine ? ["Unsolved", "Retry"] : []),
+    ...(playing ? ["Unsolved", "Retry"] : []),
     ...(sprint ? ["Unclaimed"] : []),
   ];
   const visible = rows.filter(
@@ -327,6 +352,16 @@ export function Board({ data, round, scores }: Props) {
           ))}
         </div>
       )}
+      {playing && data.now < +new Date(round.ends) && (
+        <div className="mb-5">
+          <Submissions
+            items={submissionFeed(data, scores)}
+            meId={me}
+            first={3}
+            judge={round.judge === "cf" ? "Codeforces" : "Kattis"}
+          />
+        </div>
+      )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         {filters.length > 1 && (
           <div className="flex flex-wrap gap-1 rounded-lg border border-line bg-card p-1">
@@ -358,10 +393,10 @@ export function Board({ data, round, scores }: Props) {
           {round.judge === "cf" ? "Rating" : ""}
         </span>
         <span className="hidden sm:block">
-          {sprint ? "Claimed by" : mine ? "Solved by" : ""}
+          {sprint ? "Claimed by" : playing ? "Solved by" : ""}
         </span>
         <span className="text-right">
-          {mine ? "Your result" : sprint ? "Claim" : ""}
+          {playing ? "Your result" : sprint ? "Claim" : ""}
         </span>
       </div>
       <ol className="divide-y divide-line border-y border-line">
@@ -432,7 +467,7 @@ export function Board({ data, round, scores }: Props) {
                   </button>
                 ) : (
                   <span className="text-right text-xs text-muted">
-                    {mine
+                    {playing
                       ? "Unsolved"
                       : sprint
                         ? claimed
@@ -519,7 +554,13 @@ export function Standings({
           </button>
         </div>
       ))}
-      {!scores.length && <p className="py-6 text-muted">No registrations.</p>}
+      {!scores.length && (
+        <p className="py-6 text-muted">
+          {sprint
+            ? "No registrations."
+            : `No submissions yet. ${round.mode === "solo" ? "Players" : "Teams"} appear here after their first one.`}
+        </p>
+      )}
     </section>
   );
 }

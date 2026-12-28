@@ -76,6 +76,22 @@ usually leaves it alone.
 **Kattis** has no API and its `robots.txt` disallows `/users` and `/submissions`.
 Solve state there comes from this app's own timer, never from scraping.
 
+**The AI solver** (`worker/solver.py`) spends real money.
+- A problem with a stored result is never sent again, and nothing outside
+  `solver.py` calls the model. The one-open-job index is the claim, so don't
+  work around it. When a create call times out, find out whether the batch
+  exists before sending again.
+- Its techniques stay out of `topics`, `problem_topics` and mastery.
+- Hints are spoilers. Anything that reads `problem_solutions` for a user must
+  exclude `live_problems`, and a new kind of contest must be added to that view.
+- Kattis statements go to the model only when the page shows an open license,
+  and are never stored.
+
+**Open Bootcamp rounds.** Marathons and 5-hour rounds have no registration.
+`camp_enter` in the schema is the only thing that creates their entries, on a
+first submission from either judge. Eligibility is `camp_eligible`, so change
+the rule there and keep the wording in `entry.ts` in step.
+
 **Motion.** FLIP measures `offsetTop`, never `getBoundingClientRect().top`, and
 is skipped when `document.visibilityState !== "visible"` — a background tab never
 runs `requestAnimationFrame`, so the inverse transform would never be released.

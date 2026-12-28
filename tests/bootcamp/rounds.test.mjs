@@ -149,8 +149,8 @@ describe("scheduling", () => {
 
   test("a cancelled round disappears and cannot be entered", async () => {
     const c = await camp();
-    const me = await c.member();
-    const id = await c.round("solo");
+    const { captain: me } = await c.team();
+    const id = await c.round("sprint");
     await c.act(me, "register", { id });
     await c.act(c.leader, "cancel", { id });
     const data = await c.view(me, id);
@@ -159,20 +159,22 @@ describe("scheduling", () => {
   });
 });
 
-describe("registration", () => {
-  test("team rounds need the captain and three seated members", async () => {
+describe("sprint registration", () => {
+  test("needs the captain, and takes a team of any size", async () => {
     const c = await camp();
-    const id = await c.round("icpc");
+    const id = await c.round("sprint");
     const { captain, people } = await c.team();
     await assert.rejects(c.act(people[1], "register", { id }), /captain registers/);
     await assert.rejects(c.act(await c.member(), "register", { id }), /captain registers/);
     const short = await c.member();
     await c.act(short, "create", { name: "Short" });
-    await assert.rejects(c.act(short, "register", { id }), /three accepted/);
+    await c.act(short, "register", { id });
+    assert.deepEqual((await c.view(short, id)).players.map((p) => p.player), [short]);
     await c.act(captain, "register", { id });
     await assert.rejects(c.act(captain, "register", { id }), /already exists/);
     const { players, scores } = await c.view(captain, id);
-    assert.deepEqual(players.map((p) => p.player).sort(), [...people].sort());
+    const { id: entry } = scores.find((s) => s.mine);
+    assert.deepEqual(players.filter((p) => p.entry === entry).map((p) => p.player).sort(), [...people].sort());
     assert.equal(scores.filter((s) => s.mine).length, 1);
   });
 
@@ -180,26 +182,26 @@ describe("registration", () => {
     const c = await camp();
     const people = [await c.member(), await c.member(), await c.member({ handle: null })];
     await c.team("Unlinked", people);
-    const id = await c.round("icpc");
+    const id = await c.round("sprint");
     await assert.rejects(c.act(people[0], "register", { id }), /linked Codeforces handle/);
     await q("update camp_rounds set judge='kattis' where id=$1", [id]);
     await c.act(people[0], "register", { id });
   });
 
-  test("any member enters a solo round, once", async () => {
+  test("is refused for every other format", async () => {
     const c = await camp();
-    const id = await c.round("solo");
-    const me = await c.member({ name: "Solo Sam" });
-    await c.act(me, "register", { id });
-    await assert.rejects(c.act(me, "register", { id }), /already exists/);
-    const [score] = (await c.view(me)).scores;
-    assert.deepEqual([score.name, score.team_id], ["Solo Sam", null]);
+    const { captain } = await c.team();
+    for (const mode of ["icpc", "solo", "marathon"]) {
+      const id = await c.round(mode, mode === "marathon" ? { topics: (await lanes()).topics } : {});
+      for (const action of ["register", "unregister"])
+        await assert.rejects(c.act(captain, action, { id }), /No registration needed/, mode);
+    }
   });
 
   test("closes at the start, for entering and withdrawing", async () => {
     const c = await camp();
-    const [me, late] = [await c.member(), await c.member()];
-    const id = await c.round("solo");
+    const [me, late] = [(await c.team()).captain, (await c.team()).captain];
+    const id = await c.round("sprint");
     await c.act(me, "register", { id });
     await startAgo(id, 0);
     await assert.rejects(c.act(late, "register", { id }), /closed/);
@@ -209,11 +211,12 @@ describe("registration", () => {
 
   test("withdrawing removes only your own entry and allows re-entry", async () => {
     const c = await camp();
-    const [me, other] = [await c.member(), await c.member()];
-    const id = await c.round("solo");
+    const [mine, theirs] = [await c.team(), await c.team()];
+    const [me, other] = [mine.captain, theirs.captain];
+    const id = await c.round("sprint");
     for (const who of [me, other]) await c.act(who, "register", { id });
     await c.act(me, "unregister", { id });
-    assert.deepEqual((await c.view(other, id)).players.map((p) => p.player), [other]);
+    assert.deepEqual((await c.view(other, id)).players.map((p) => p.player).sort(), [...theirs.people].sort());
     await c.act(me, "register", { id });
   });
 
@@ -229,7 +232,7 @@ describe("registration", () => {
   test("names are fixed at registration", async () => {
     const c = await camp();
     const { captain, id: team } = await c.team("Original");
-    const id = await c.round("icpc");
+    const id = await c.round("sprint");
     await c.act(captain, "register", { id });
     await q("update camp_teams set name='Renamed' where id=$1", [team]);
     assert.equal((await c.view(captain)).scores[0].name, "Original");

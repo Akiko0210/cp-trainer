@@ -32,6 +32,8 @@ export const VERDICTS: Record<
   IDLENESS_LIMIT_EXCEEDED: { short: "ILE", label: "Idleness limit", fg: "text-tle", bg: "bg-tle-soft" },
   RUNTIME_ERROR: { short: "RE", label: "Runtime error", fg: "text-rece", bg: "bg-rece-soft" },
   COMPILATION_ERROR: { short: "CE", label: "Compile error", fg: "text-rece", bg: "bg-rece-soft" },
+  OUTPUT_LIMIT_EXCEEDED: { short: "OLE", label: "Output limit", fg: "text-tle", bg: "bg-tle-soft" },
+  PRESENTATION_ERROR: { short: "PE", label: "Presentation error", fg: "text-wa", bg: "bg-wa-soft" },
   CHALLENGED: { short: "HACK", label: "Hacked", fg: "text-wa", bg: "bg-wa-soft" },
   PARTIAL: { short: "PT", label: "Partial", fg: "text-tle", bg: "bg-tle-soft" },
   SKIPPED: { short: "SK", label: "Skipped", fg: "text-pending", bg: "bg-card-2" },

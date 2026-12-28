@@ -1,10 +1,10 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import LocalTime from "@/components/LocalTime";
 import { Card, Label } from "@/components/ui";
 import { one } from "@/lib/db";
 import { workerConfigured } from "@/lib/env";
 import { getCurrentUser, getSyncState } from "@/lib/queries";
+import KattisAccount from "./KattisAccount";
 import LinkHandle from "./LinkHandle";
 import PairDevice from "./PairDevice";
 import RefreshIcpc from "./RefreshIcpc";
@@ -33,11 +33,6 @@ export default async function SettingsPage() {
         Settings
       </h1>
       <Card className="mb-4">
-        <Label>Judge accounts</Label>
-        <Link className="text-sm text-accent-dk" href="/icpc/kattis#connection">Manage Open Kattis credentials ↗</Link>
-      </Card>
-
-      <Card className="mb-4">
         <Label>Codeforces account</Label>
         {user.cf_handle ? (
           <div className="flex items-center justify-between gap-4">
@@ -59,6 +54,11 @@ export default async function SettingsPage() {
         ) : (
           <LinkHandle syncsOnLink={worker} />
         )}
+      </Card>
+
+      <Card className="mb-4">
+        <Label>Kattis account</Label>
+        <KattisAccount />
       </Card>
 
       {user.cf_handle && (
@@ -133,8 +133,8 @@ export default async function SettingsPage() {
         <p className="mt-3 text-xs leading-relaxed text-muted">
           Kattis publishes a new regional season about once a year, so this is
           a manual refresh rather than a schedule. Kattis has no public API and
-          disallows profile scraping, so your solves there are recorded by the
-          app&apos;s own timer, never mirrored.
+          disallows profile scraping, so only what you submit or mark solved here
+          is counted.
         </p>
       </Card>
     </div>

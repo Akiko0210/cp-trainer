@@ -182,7 +182,7 @@ describe("leaving a team", () => {
   test("withdraws upcoming entries but keeps live rosters fixed", async () => {
     const c = await camp();
     const { captain, people } = await c.team();
-    const [live, upcoming] = [await c.round("icpc"), await c.round("icpc")];
+    const [live, upcoming] = [await c.round("sprint"), await c.round("sprint")];
     for (const id of [live, upcoming]) await c.act(captain, "register", { id });
     await startAgo(live, 10);
     await c.act(people[1], "leave");
@@ -190,14 +190,14 @@ describe("leaving a team", () => {
     assert.equal((await c.view(c.leader, upcoming)).players.length, 0);
   });
 
-  test("leaving the guild gives up the seat, invitations and upcoming solo entries", async () => {
+  test("leaving the guild gives up the seat, invitations and upcoming entries", async () => {
     const c = await camp();
     const { id: team, people } = await c.team();
-    const solo = await c.round("solo");
-    await c.act(people[1], "register", { id: solo });
+    const sprint = await c.round("sprint");
+    await c.act(people[0], "register", { id: sprint });
     await q("delete from guild_memberships where guild_id=$1 and user_id=$2", [c.guild, people[1]]);
     assert.equal((await seats(team)).length, 2);
-    assert.equal((await c.view(c.leader, solo)).players.length, 0);
+    assert.equal((await c.view(c.leader, sprint)).players.length, 0);
   });
 });
 
@@ -250,7 +250,7 @@ describe("organizer permissions", () => {
   test("promotion keeps the member's team and registrations", async () => {
     const c = await camp();
     const { id: team, people, captain } = await c.team();
-    const round = await c.round("icpc");
+    const round = await c.round("sprint");
     await c.act(captain, "register", { id: round });
     await c.act(c.leader, "promote", { user: people[1], reason: "Coaching" });
     await c.act(c.leader, "demote", { user: people[1], reason: "Finished" });

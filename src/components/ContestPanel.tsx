@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActionButton, fmtClock, fmtDur, slotLetter, useNow } from "./arena-ui";
 import { useGuildFetch, useGuildLive } from "./GuildLive";
 import { Avatar, shortName } from "./guild-ui";
+import Submissions from "./Submissions";
 import { Card } from "./ui";
 import type { GuildContest } from "@/lib/arena-queries";
 
@@ -399,6 +400,11 @@ function ContestBoardView({
           </tbody>
         </table>
       </div>
+      {contest.attempts && (
+        <div className="mt-3">
+          <Submissions items={contest.attempts} meId={meId} />
+        </div>
+      )}
     </div>
   );
 }

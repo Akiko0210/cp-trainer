@@ -21,6 +21,8 @@ MAX_RETRIES = 5
 
 _lock = asyncio.Lock()
 _last_call = 0.0
+# When Codeforces last said we were asking too often. The arena slows down on it.
+last_refused: float | None = None
 
 
 class CFError(Exception):
@@ -29,7 +31,7 @@ class CFError(Exception):
 
 async def call(method: str, **params: Any) -> Any:
     """Rate-limited, retrying GET of /api/{method}. Returns the `result` field."""
-    global _last_call
+    global _last_call, last_refused
     async with _lock:
         for attempt in range(MAX_RETRIES):
             wait = MIN_INTERVAL_S - (time.monotonic() - _last_call)
@@ -40,6 +42,7 @@ async def call(method: str, **params: Any) -> Any:
                 async with httpx.AsyncClient(timeout=60) as client:
                     resp = await client.get(f"{BASE}/{method}", params=params)
                 if resp.status_code in (429, 503):
+                    last_refused = time.monotonic()
                     raise httpx.HTTPStatusError(
                         "rate limited", request=resp.request, response=resp
                     )
@@ -54,6 +57,7 @@ async def call(method: str, **params: Any) -> Any:
                 return data["result"]
             comment = data.get("comment", "")
             if "limit" in comment.lower() and attempt < MAX_RETRIES - 1:
+                last_refused = time.monotonic()
                 await asyncio.sleep(2**attempt * 2)
                 continue
             raise CFError(comment or f"CF call {method} failed")

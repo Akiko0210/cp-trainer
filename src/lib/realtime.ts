@@ -34,6 +34,8 @@ export type StandingsEvent =
       estimate: number | null;
     }
   | { type: "solve"; guild_id: number; user_id: number; problem_id: number | null }
+  // 014: a submission in a live race that isn't accepted (yet).
+  | { type: "attempt"; guild_id: number; user_id: number }
   | { type: "roster"; guild_id: number; user_id: number }
   | { type: "membership_revoked"; guild_id: number; recipient_id: number }
   // The arena (db/migrations/005_arena.sql): duel and guild-contest state

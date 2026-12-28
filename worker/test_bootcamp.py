@@ -9,6 +9,7 @@ rules are SQL and are covered by `pnpm test:bootcamp`. Nothing here touches a ju
 
 import asyncio
 import os
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
@@ -20,8 +21,10 @@ from cryptography.fernet import Fernet
 from fastapi import HTTPException
 
 import arena
+import cf_api
 import db
 import kattis
+import sync
 
 url = urlsplit(db.DATABASE_URL)
 isolated = url.hostname in ("127.0.0.1", "localhost") and url.path.endswith("_test")
@@ -182,14 +185,193 @@ class WeeklyTests(Base):
     def test_one_guild_running_out_does_not_stop_the_others(self):
         # The exhausted guild has the lower id, so it is handled first.
         empty, ready = self.marathon(3), self.marathon(20)
-        with self.assertLogs(arena.log, "ERROR") as logs:
-            for _ in range(2):
-                arena._refresh(self.conn, set())
-                self.conn.commit()
+        due = arena._refresh(self.conn, set()).weekly
+        self.assertEqual(len(due), 2)
+        checked = []
+
+        async def refresh(gid):
+            checked.append(gid)
+
+        async def run():
+            with patch.object(arena, "poke"), patch.object(arena, "WEEKLY_RETRY_S", 0.2):
+                arena._start_weekly(due)
+                running = list(arena._weekly.values())
+                arena._start_weekly(due)  # the next pass, while they are at it
+                self.assertEqual(list(arena._weekly.values()), running)
+                await asyncio.gather(*running)
+                self.assertEqual(arena._weekly, {})
+
+        with (
+            patch.object(sync, "refresh_members", refresh),
+            self.assertLogs(arena.log, "ERROR") as logs,
+        ):
+            asyncio.run(run())
+        self.assertEqual(sorted(checked), sorted(due), "members are checked before the draw")
         self.assertIn("Weekly draw failed", logs.output[0])
         count = "select count(*) n from camp_problems p join camp_rounds r on r.id=p.round_id where previous=%s"
         self.assertEqual(self.sql(count, ready)[0]["n"], 60)
         self.assertEqual(self.sql("select id from camp_rounds where previous=%s", empty), [])
+
+    def test_no_draw_when_the_members_cannot_be_checked(self):
+        rid = self.marathon(20)
+        due = arena._refresh(self.conn, set()).weekly
+
+        async def run():
+            with patch.object(arena, "poke") as poke, patch.object(arena, "WEEKLY_RETRY_S", 0):
+                await arena._draw_weekly(due[0])
+                poke.assert_called_once_with()  # to try again
+
+        with (
+            patch.object(sync, "refresh_members", AsyncMock(side_effect=cf_api.CFError("down"))),
+            self.assertLogs(arena.log, "ERROR"),
+        ):
+            asyncio.run(run())
+        self.assertEqual(self.sql("select id from camp_rounds where previous=%s", rid), [])
+
+
+def sub(sid, handle, at, verdict="WRONG_ANSWER"):
+    return {
+        "id": sid, "creationTimeSeconds": int(at), "verdict": verdict,
+        "problem": {"contestId": 1, "index": f"Z{sid}", "name": "P", "rating": 900, "tags": []},
+        "author": {"members": [{"handle": handle}], "participantType": "PRACTICE"},
+        "programmingLanguage": "C++",
+    }
+
+
+@skipUnless(isolated, "isolated DB only")
+class RefreshTests(Base):
+    """sync.refresh_members: nobody's submissions are missing when problems are drawn."""
+
+    def setUp(self):
+        super().setUp()
+        self.gid, self.now, self.asked = self.guild(), time.time(), []
+        self.recent, self.people = [], {}
+        for target in (
+            patch.object(sync, "_complete_to", {}),
+            patch.object(cf_api, "call", self.call),
+        ):
+            target.start()
+            self.addCleanup(target.stop)
+
+    async def call(self, method, handle=None, count=None, **page):
+        self.asked.append(handle or "list")
+        if handle is None:
+            return self.recent
+        answer = self.people.get(handle, [])
+        if isinstance(answer, Exception):
+            raise answer
+        return answer[page["from"] - 1 :][:count]
+
+    def player(self, cursor=None, complete=None):
+        """complete: how many minutes ago their mirror was whole."""
+        uid = self.member(self.gid)
+        handle = self.sql("select cf_handle from users where id=%s", uid)[0]["cf_handle"]
+        if cursor:
+            self.sql(
+                "insert into sync_state(user_id,source,status,last_synced_submission_id) values(%s,'cf_api','ok',%s)",
+                uid, cursor,
+            )
+        if complete is not None:
+            sync._complete_to[(uid, handle)] = self.now - complete * 60
+        return uid, handle
+
+    def held(self, uid):
+        return [r["i"] for r in self.sql(
+            "select external_submission_id i from submissions where user_id=%s order by 1", uid)]
+
+    def refresh(self):
+        self.asked.clear()
+        asyncio.run(sync.refresh_members(self.gid))
+        return self.asked
+
+    def test_one_question_covers_everyone_mirrored_recently(self):
+        base = uuid4().int % 10**12
+        a, ann = self.player(cursor=base, complete=5)
+        b, bob = self.player(cursor=base, complete=10)
+        c, cat = self.player(cursor=base, complete=30)  # longer ago than the list reaches
+        self.recent = [
+            sub(base + 3, ann.upper(), self.now - 60),
+            sub(base + 2, bob, self.now - 90, None),
+            sub(base + 1, "stranger", self.now - 20 * 60),
+        ]
+        self.people = {cat: [sub(base + 4, cat, self.now - 25 * 60)]}
+        self.assertEqual(self.refresh(), ["list", cat])
+        self.assertEqual([self.held(u) for u in (a, b, c)], [[base + 3], [base + 2], [base + 4]])
+        self.assertEqual(self.refresh(), ["list"], "and now nobody has to be asked about")
+        states = self.sql("select last_synced_submission_id c from sync_state where user_id=any(%s)", [a, b, c])
+        self.assertEqual({s["c"] for s in states}, {base}, "the cursor belongs to the full sync")
+
+    def test_after_a_restart_everyone_is_asked_about(self):
+        base = uuid4().int % 10**12
+        uid, handle = self.player(cursor=base)
+        # More than a page since the last sync, then what is already held.
+        self.people = {handle: [sub(base + 250 - i, handle, self.now - i * 60) for i in range(400)]}
+        self.assertEqual(self.refresh(), [handle, handle])
+        self.assertTrue(set(range(base + 1, base + 251)) <= set(self.held(uid)))
+
+    def test_someone_who_just_linked_is_read_to_the_end(self):
+        base = uuid4().int % 10**12
+        uid, handle = self.player(complete=1)  # remembered from before they unlinked
+        self.people = {handle: [sub(base + 5 - i, handle, self.now - i * 60) for i in range(5)]}
+        with patch.object(sync, "PAGE_SIZE", 2):
+            asked = self.refresh()
+        self.assertEqual([x for x in asked if x != "list"], [handle] * 3)
+        self.assertEqual(len(self.held(uid)), 5)
+
+    def test_a_renamed_account_does_not_stop_the_guild_but_an_outage_does(self):
+        base = uuid4().int % 10**12
+        _, gone = self.player(cursor=base)
+        uid, handle = self.player(cursor=base)
+        self.people = {
+            gone: cf_api.CFError(f"handle: User with handle {gone} not found"),
+            handle: [sub(base + 1, handle, self.now)],
+        }
+        with self.assertLogs(sync.log, "WARNING"):
+            self.refresh()
+        self.assertEqual(self.held(uid), [base + 1])
+        self.people[gone] = cf_api.CFError("CF call user.status exhausted retries")
+        with self.assertRaises(cf_api.CFError):
+            self.refresh()
+
+    def test_a_full_sync_counts_and_a_quick_one_that_falls_short_does_not(self):
+        base = uuid4().int % 10**12
+        uid, handle = self.player()
+        self.people = {handle: [sub(base + 100 - i, handle, self.now - i * 60) for i in range(100)]}
+        call = self.call
+
+        async def with_info(method, **params):
+            return [{"rating": None}] if method == "user.info" else await call(method, **params)
+
+        with patch.object(cf_api, "call", with_info):
+            asyncio.run(sync.sync_user(self.conn, uid, quick=True))
+            self.assertNotIn((uid, handle), sync._complete_to)
+            asyncio.run(sync.sync_user(self.conn, uid))
+        self.assertIn((uid, handle), sync._complete_to)
+
+    def test_the_endpoint_shares_one_check_and_gives_up_waiting(self):
+        import app
+
+        started = []
+
+        async def slow(gid):
+            started.append(gid)
+            await asyncio.sleep(0.2)
+
+        async def run():
+            with patch.object(sync, "refresh_members", slow):
+                with patch.object(app, "REFRESH_WAIT_S", 0.05):
+                    first = await asyncio.gather(app._refresh_members(1), app._refresh_members(1))
+                again = await app._refresh_members(1)
+            with (
+                patch.object(sync, "refresh_members", AsyncMock(side_effect=cf_api.CFError("down"))),
+                self.assertLogs(app.log, "ERROR"),
+            ):
+                failed = await app._refresh_members(2)
+                await asyncio.sleep(0)
+            return first, again, failed, dict(app._refreshes)
+
+        self.assertEqual(asyncio.run(run()), ([False, False], True, False, {}))
+        self.assertEqual(started, [1])
 
 
 class KattisInputTests(TestCase):

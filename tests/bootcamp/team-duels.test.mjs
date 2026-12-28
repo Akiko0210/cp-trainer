@@ -93,14 +93,16 @@ describe("classic", () => {
   test("time running out is a draw, unless we already hold a solve", async () => {
     const c = await camp();
     const [A, B] = await teams(c);
-    const [drawn, won] = [await start(c, A, B), await start(c, A, B)];
+    // Other teams: two duels can draw the same problem, and a solve counts in both.
+    const [C, D] = await teams(c);
+    const [drawn, won] = [await start(c, A, B), await start(c, C, D)];
     for (const id of [drawn, won]) await age(id, 2800);
     const late = await open(drawn);
     await send(A.people[0], late.problem_id, { at: secondsAgo(30) }); // after the bell
-    await send(A.people[1], (await open(won)).problem_id, { at: secondsAgo(200) });
+    await send(C.people[1], (await open(won)).problem_id, { at: secondsAgo(200) });
     await sweepArena(c.guild);
     assert.deepEqual([(await row(drawn)).finish_reason, (await row(drawn)).winner_team], ["timeout", null]);
-    assert.deepEqual([(await row(won)).finish_reason, (await row(won)).winner_team], ["solve", A.id]);
+    assert.deepEqual([(await row(won)).finish_reason, (await row(won)).winner_team], ["solve", C.id]);
     assert.equal(await open(drawn), null);
   });
 

@@ -79,6 +79,18 @@ export async function problems(count, tags = ["dp"], { rating = 1000, active = t
   return rows.sort((a, b) => a.rating - b.rating).map((r) => r.id);
 }
 
+/** One Codeforces problem per rating given, with these tags. Returns ids in the same order. */
+export async function rated(tags, ratings) {
+  const key = uniq("r");
+  const rows = await q(
+    `insert into problem_catalog(external_id,title,url,contest_id,rating,tags)
+     select $1||n,'Problem '||n,'https://codeforces.com/problemset/problem/1/A',1,r,$2
+       from unnest($3::int[]) with ordinality t(r,n) order by n returning id`,
+    [key, tags, ratings],
+  );
+  return rows.map((r) => r.id);
+}
+
 /** Put a scheduled round's start `minutes` ago, keeping its length. */
 export async function startAgo(id, minutes) {
   await q(

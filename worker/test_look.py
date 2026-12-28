@@ -326,11 +326,23 @@ class PaceTests(IsolatedAsyncioTestCase):
         self.sent = []
 
     def network(self, answer):
-        async def get(_, url, params=None):
-            self.sent.append((time.monotonic(), url.rsplit("/", 1)[1]))
-            return answer(len(self.sent))
+        # A whole stand-in client: setting up a real one takes long enough to
+        # delay the first request, which made the first gap look too short.
+        class Client:
+            def __init__(self, **_):
+                pass
 
-        return patch.object(httpx.AsyncClient, "get", get)
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            async def get(_, url, params=None):
+                self.sent.append((time.monotonic(), url.rsplit("/", 1)[1]))
+                return answer(len(self.sent))
+
+        return patch.object(httpx, "AsyncClient", Client)
 
     @staticmethod
     def ok(_=0):
@@ -346,6 +358,8 @@ class PaceTests(IsolatedAsyncioTestCase):
             self.network(self.ok),
             patch.object(cf_api, "_lock", asyncio.Lock()),
             patch.object(cf_api, "MIN_INTERVAL_S", 0.1),
+            # As if a request had just gone out, whichever tests ran before this one.
+            patch.object(cf_api, "_last_call", time.monotonic()),
             patch.object(arena, "POLL_INTERVAL_S", 0.03),
             patch.object(arena, "_memory", arena.Memory()),
             patch.object(arena, "_wake", asyncio.Event()),
@@ -357,10 +371,11 @@ class PaceTests(IsolatedAsyncioTestCase):
             loop.cancel()
             await asyncio.gather(loop, return_exceptions=True)
         gaps = [b[0] - a[0] for a, b in zip(self.sent, self.sent[1:])]
-        # Sending starts a few ms after the clock is read, more on a busy machine.
+        # Sending starts just after the clock is read, later on a busy machine.
         self.assertGreater(min(gaps), 0.07, "never faster than the gap")
         order = [name for _, name in self.sent]
-        self.assertGreaterEqual(order.count("problemset.recentStatus"), 5, order)
+        # One between every two of the sync's six, bar the first if the loop starts late.
+        self.assertGreaterEqual(order.count("problemset.recentStatus"), 4, order)
         for a, b in zip(order[2:], order[3:]):
             self.assertNotEqual(a, b, order)
 

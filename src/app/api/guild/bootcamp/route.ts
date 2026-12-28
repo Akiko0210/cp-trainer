@@ -6,6 +6,9 @@ import { getSessionUser } from "@/lib/auth";
 import { CampError, getCamp, updateCamp } from "@/lib/bootcamp";
 import { getGuildMembership, guildIdFrom } from "@/lib/guild-queries";
 
+// Publishing a Codeforces round waits while the worker checks every member.
+export const maxDuration = 60;
+
 async function handle(req: Request) {
   const user = await getSessionUser();
   if (!user) return Response.json({ error: "Sign in first." }, { status: 401 });

@@ -90,7 +90,12 @@ export function getGuildByCode(code: string, userId: number): Promise<Guild | nu
   return one<Guild>(`${guildSelect} where upper(g.invite_code) = $2 order by g.id limit 1`, [userId, code.trim().toUpperCase()]);
 }
 
-export type GuildError = { error: string };
+/** `unlinked`: they need a Codeforces handle first. */
+export type GuildError = { error: string; unlinked?: true };
+const UNLINKED: GuildError = {
+  error: "Link your Codeforces handle before you create or join a guild.",
+  unlinked: true,
+};
 
 export async function createGuild(
   userId: number,
@@ -98,6 +103,9 @@ export async function createGuild(
   kind: GuildKind,
   tagline?: string,
 ): Promise<Guild | GuildError> {
+  if (!(await one("select from users where id = $1 and cf_handle is not null", [userId]))) {
+    return UNLINKED;
+  }
   const base = slugify(name) || "guild";
   // Retry an invite or slug collision using the database's uniqueness check.
   for (let suffix = 1; suffix <= 10; suffix++) {
@@ -139,6 +147,13 @@ export async function joinByCode(userId: number, code: string): Promise<Guild | 
       [code.trim().toUpperCase()],
     );
     if (!guild) return null;
+    // Someone already in the guild keeps their place without a handle.
+    const { rowCount: allowed } = await client.query(
+      `select from users u where u.id = $2 and (u.cf_handle is not null or exists (
+         select from guild_memberships where guild_id = $1 and user_id = $2))`,
+      [guild.id, userId],
+    );
+    if (!allowed) return UNLINKED;
     await client.query(
       `insert into guild_memberships (guild_id, user_id, role)
        select $1, $2, case when exists (
@@ -149,6 +164,7 @@ export async function joinByCode(userId: number, code: string): Promise<Guild | 
     );
     return guild.id;
   });
+  if (id !== null && typeof id === "object") return id;
   return (id === null ? null : await getGuildMembership(userId, id)) ??
     { error: "No guild has that invite code." };
 }

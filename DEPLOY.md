@@ -682,8 +682,9 @@ GitHub OAuth application. Its callback must match the preview origin plus
    from an unregistered full team and check that it appears after the
    submission and not before. Verify a recurring marathon
    creates one successor with 60 rows in `camp_problems`. Watch for
-   `Weekly draw failed` if a tag is exhausted. Seed more problems and restart
-   the worker to retry the draw. Standalone web deployments without a running
+   `Weekly draw failed` if a tag or a difficulty is exhausted, or Codeforces
+   couldn't be reached to check the members. The worker retries every hour. Seed
+   more problems if they ran out. Standalone web deployments without a running
    worker lack automatic weekly draws and live rounds.
 6. Check the round page at `/guild/rounds/<id>` with the corresponding guild
    active. Reload `?view=insights` directly. Verify the ICPC curve ends at the

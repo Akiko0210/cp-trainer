@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import JoinButton from "./JoinButton";
+import LinkHandle from "@/app/settings/LinkHandle";
 import { Crest } from "@/components/guild-ui";
 import { Card } from "@/components/ui";
 import { getSessionUser } from "@/lib/auth";
+import { workerConfigured } from "@/lib/env";
 import { getGuildByCode } from "@/lib/guild-queries";
 import { GUILD_KINDS } from "@/lib/guild-kind";
 
@@ -59,7 +61,17 @@ export default async function JoinPage({
               <p className="mt-3 text-sm text-muted">{guild.tagline}</p>
             )}
 
-            <JoinButton code={code} isMember={guild.my_role !== null} />
+            {user.cf_handle || guild.my_role !== null ? (
+              <JoinButton code={code} isMember={guild.my_role !== null} />
+            ) : (
+              // Linking refreshes this page, so the invite is still here after.
+              <div className="mt-4 border-t border-line pt-4">
+                <p className="mb-3 text-sm">
+                  Link your Codeforces handle, then you can join.
+                </p>
+                <LinkHandle syncsOnLink={workerConfigured()} />
+              </div>
+            )}
           </>
         )}
       </Card>

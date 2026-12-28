@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { indexResults, problemLink, Standings } from "../../src/components/bootcamp/Board.tsx";
-import { clock, phase } from "../../src/components/bootcamp/Bootcamp.tsx";
+import { clock, phase, Rounds } from "../../src/components/bootcamp/Bootcamp.tsx";
 import { League, standings } from "../../src/components/bootcamp/League.tsx";
 import { elapsed, firstSolves } from "../../src/components/bootcamp/SolveGraph.tsx";
 import Submissions from "../../src/components/Submissions.tsx";
@@ -237,5 +237,25 @@ describe("round standings", () => {
   test("shows claims in sprints and penalty in 5-hour rounds", () => {
     assert.match(rows(show("sprint", [score(1, 1, 4, { firsts: 3 })]))[0], /3 claims$/);
     assert.match(rows(show("icpc", [score(1, 1, 4, { penalty: 215 })], { teams: [] }))[0], /215 penalty 4 solved$/);
+  });
+});
+
+describe("rounds list", () => {
+  const show = (mode, score, [starts, ends] = [at(-1), at(1)]) =>
+    renderToStaticMarkup(createElement(Rounds, { data: {
+      now: NOW, rounds: [{ id: 1, title: "R", mode, count: 60, starts, ends }],
+      scores: score ? [{ round_id: 1, mine: true, solves: 0, firsts: 0, place: 2, ...score }] : [],
+    } })).replace(/<[^>]+>/g, "");
+
+  test("shows your rank beside your result, live and finished", () => {
+    assert.match(show("marathon", { solves: 3 }), /3 \/ 60 solved · Rank #2/);
+    assert.match(show("icpc", { solves: 3 }, [at(-6), at(-1)]), /3 \/ 60 solved · Rank #2/);
+    assert.match(show("sprint", { solves: 5, firsts: 4 }), /4 claims · Rank #2/);
+  });
+  test("shows no rank before you score, before the start, or for someone else's", () => {
+    assert.doesNotMatch(show("marathon", {}), /#/);
+    assert.doesNotMatch(show("sprint", { solves: 5 }), /#/);
+    assert.doesNotMatch(show("sprint", {}, [at(1), at(2)]), /#/);
+    assert.doesNotMatch(show("marathon", { mine: false, solves: 3 }), /#/);
   });
 });

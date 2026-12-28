@@ -454,10 +454,10 @@ configuration.
    passes/day was ~1.3 CU-hrs/day of the 100/month allowance finding nothing.
    Anything time-critical bypasses this loop anyway (linking a handle syncs
    immediately, the solve view quick-syncs for verdicts, duels and battles
-   poll via `arena.py`). Optional: `ARENA_BULLET_POLL_SECONDS` (default 2)
-   is the sleep between arena passes while a bullet duel is live — the floor
-   is the 2.2 s Codeforces lock per polled player, so this only trims the
-   gap. `serve.py` binds whatever `PORT` says
+   poll via `arena.py`). Optional: `ARENA_POLL_SECONDS` (default 2.2)
+   is how often it looks while a race is live, about 100 MB an hour of
+   incoming data. Codeforces allows one request every 2 seconds, so lower
+   values change nothing. `serve.py` binds whatever `PORT` says
    (Railway injects one otherwise) and listens dual-stack (`::`), because
    Railway's healthchecks arrive over IPv6 — an IPv4-only bind reads as
    "service unavailable" from a process that is demonstrably up.
@@ -577,12 +577,13 @@ here, and changed nothing.
 What is already true of this branch, so you know what you are and aren't
 relying on:
 
-- **No passwords, ever.** Sign-in is GitHub OAuth; sessions are opaque random
+- **No passwords in production.** Sign-in is GitHub OAuth; sessions are opaque random
   tokens in HTTP-only cookies, with the row in Postgres as the source of truth
   so any session can be revoked server-side.
-- **The dev-only sign-in cannot exist in production.** `/api/auth/local` is
-  gated on `NODE_ENV === "development"`, `ENABLE_LOCAL_SIGNIN=1`, and no
-  configured OAuth app. It requires a same-origin POST from the sign-in form.
+- **The dev-only sign-ins cannot exist in production.** `/api/auth/local` and
+  `/api/auth/password` are gated on `NODE_ENV === "development"` plus
+  `ENABLE_LOCAL_SIGNIN=1` or `ENABLE_PASSWORD_SIGNIN=1`. Both require a
+  same-origin POST. Migrations still create an empty `password_logins` table.
 - **The worker is not on the internet.** No published port, and every acting
   endpoint additionally requires `WORKER_TOKEN` — it can re-sync any member's
   history and crawl Kattis, so reaching it must not be the same as being
@@ -647,7 +648,10 @@ GitHub OAuth application. Its callback must match the preview origin plus
    the camp tables, score views, membership cleanup, judged job storage and
    submission triggers. It does not import existing manual solves into contests.
    Migration 010 adds the submission language and the view virtual contests are
-   scored from. It changes no existing rows.
+   scored from. It changes no existing rows. Migration 012 opens marathons and
+   5-hour rounds to anyone who submits. Existing registrations are kept, but
+   those without a submission disappear from the standings, finished rounds
+   included.
 2. Seed Codeforces once with `pnpm seed` and, optionally, archived sets with
    `pnpm seed:icpc`. Run a single worker for the database. The existing
    rate limiter covers the arena and periodic imports together. Set
@@ -674,7 +678,9 @@ GitHub OAuth application. Its callback must match the preview origin plus
    isolated client subprocesses with a five-minute timeout. The app never
    executes submitted code locally. Configure OS resource limits for the worker.
 5. Exercise a short sprint with two full teams. Check `camp_attempts`,
-   `camp_scores` and the live standings after sync. Verify a recurring marathon
+   `camp_scores` and the live standings after sync. In a 5-hour round, submit
+   from an unregistered full team and check that it appears after the
+   submission and not before. Verify a recurring marathon
    creates one successor with 60 rows in `camp_problems`. Watch for
    `Weekly draw failed` if a tag is exhausted. Seed more problems and restart
    the worker to retry the draw. Standalone web deployments without a running
@@ -726,11 +732,13 @@ short-lived test sessions. Use a disposable database, separate from real data.
 pnpm lint
 pnpm exec tsc --noEmit
 pnpm build
+pnpm test:arena
+pnpm test:auth
 pnpm test:bootcamp
 pnpm test:icpc
 pnpm test:techniques
 pnpm test:deploy
-PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py worker/test_bootcamp.py worker/test_solver.py -v
+PYTHONPATH=worker worker/.venv/bin/python -m unittest worker/test_kattis.py worker/test_bootcamp.py worker/test_look.py worker/test_solver.py -v
 BOOTCAMP_TEST_ORIGIN=http://127.0.0.1:3368 worker/.venv/bin/python scripts/bootcamp-smoke.py
 ```
 
@@ -740,7 +748,9 @@ scheduling, scoring, league points and the API against `DATABASE_URL`.
 against the same database. Run the suites one after another, since they share it.
 `pnpm test:deploy` covers the Vercel build step, including a failed migration.
 It creates and drops its own databases on the server in `DATABASE_URL`.
-`worker/test_bootcamp.py` covers live polling, the weekly draw and Kattis
+`pnpm test:arena` covers who sees which submissions in a live race.
+`worker/test_look.py` covers the shared look at Codeforces: gaps, restarts, pace
+and when it uses the database. `worker/test_bootcamp.py` covers who is watched, the weekly draw and Kattis
 submission rules.
 
 The smoke test expects a running preview on the stated port. The Kattis

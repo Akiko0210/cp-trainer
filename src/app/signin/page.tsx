@@ -1,6 +1,14 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionUser, localSignInEnabled, oauthConfigured, safeNext } from "@/lib/auth";
+import {
+  getSessionUser,
+  localSignInEnabled,
+  oauthConfigured,
+  passwordSignInEnabled,
+  safeNext,
+} from "@/lib/auth";
+import EmailForm from "./EmailForm";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +20,15 @@ export default async function SignInPage({
   const { error, next } = await searchParams;
   // Already signed in: honour the invite link they arrived with.
   if (await getSessionUser()) redirect(safeNext(next));
+  // 127.0.0.1 and localhost don't share cookies, so a sign-in started on one and
+  // finished on the other fails. Development only: behind a proxy that doesn't
+  // forward the host, this would redirect forever.
+  const origin = process.env.NODE_ENV === "development" && process.env.PUBLIC_ORIGIN?.trim();
+  if (origin && (await headers()).get("host") !== new URL(origin).host) {
+    redirect(`${new URL(origin).origin}/signin${next ? `?next=${encodeURIComponent(safeNext(next))}` : ""}`);
+  }
   const configured = oauthConfigured();
+  const [byEmail, asLocal] = [passwordSignInEnabled(), localSignInEnabled()];
   const query = next ? `?next=${encodeURIComponent(safeNext(next))}` : "";
 
   return (
@@ -26,8 +42,8 @@ export default async function SignInPage({
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           Your training data is yours alone. Signing in is what makes a shared
-          club leaderboard possible — and it&apos;s GitHub, so no password ever
-          touches this app.
+          club leaderboard possible
+          {byEmail ? "." : " — and it’s GitHub, so no password ever touches this app."}
         </p>
 
         {configured ? (
@@ -42,16 +58,6 @@ export default async function SignInPage({
           </a>
         ) : (
           <div className="mt-6 rounded-xl border border-line bg-page p-4 text-sm">
-            {localSignInEnabled() && (
-              <form action={`/api/auth/local${query}`} method="post" className="mb-4">
-                <button
-                  type="submit"
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-3 text-[15px] font-medium text-accent-ink hover:opacity-90"
-                >
-                  Continue as local user
-                </button>
-              </form>
-            )}
             <p className="font-medium">GitHub sign-in needs to be configured</p>
             <p className="mt-2 leading-relaxed text-muted">
               Register an OAuth app at{" "}
@@ -74,6 +80,23 @@ GITHUB_CLIENT_SECRET=...`}
           </div>
         )}
 
+        {(byEmail || asLocal) && (
+          <div className="mt-6 space-y-4 border-t border-line pt-5">
+            <p className="text-xs text-muted">For testing on this computer</p>
+            {byEmail && <EmailForm next={safeNext(next)} />}
+            {asLocal && (
+              <form action={`/api/auth/local${query}`} method="post">
+                <button
+                  type="submit"
+                  className="w-full rounded-xl border border-line px-4 py-3 text-[15px] font-medium hover:bg-card-2"
+                >
+                  Continue as local user
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
         {error && (
           <p role="alert" className="mt-4 text-sm text-wa">
             {error === "state"
@@ -86,7 +109,7 @@ GITHUB_CLIENT_SECRET=...`}
       </div>
 
       <p className="mt-4 text-center text-xs text-muted">
-        Only your GitHub name, avatar and login are stored.{" "}
+        {!byEmail && "Only your GitHub name, avatar and login are stored. "}
         <Link href="/" className="underline underline-offset-2">
           Back
         </Link>

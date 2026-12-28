@@ -213,7 +213,7 @@ async function schedule(
   const start = new Date(String(body.start));
   check(
     Number.isFinite(+start) && +start > Date.now(),
-    "Select a future start time so members can register.",
+    "Select a future start time.",
   );
   const topics = mode === "marathon" ? body.topics : ["mixed"];
   check(
@@ -271,26 +271,20 @@ async function schedule(
   return r.id as number;
 }
 
+/** Sprints only. Every other format enters by submitting: camp_enter in schema.sql. */
 async function register(
   db: PoolClient,
   round: Round,
   guild: number,
-  user: number,
   team: number | null,
 ) {
-  const solo = round.mode === "solo";
   const { rows: players } = await db.query(
     `select u.id,u.cf_handle,coalesce(u.display_name,u.github_login,u.cf_handle,'Member '||u.id) name,
-    t.name team_name from users u join guild_memberships m on m.user_id=u.id and m.guild_id=$1
-    left join camp_seats s on s.guild_id=m.guild_id and s.user_id=u.id
-    left join camp_teams t on t.id=s.team_id
-    where case when $2::boolean then u.id=$3 else s.team_id=$4 end`,
-    [guild, solo, user, team],
+    t.name team_name from users u join camp_seats s on s.guild_id=$1 and s.user_id=u.id
+    join camp_teams t on t.id=s.team_id where s.team_id=$2`,
+    [guild, team],
   );
-  check(
-    players.length === (solo ? 1 : 3),
-    "You need three accepted members to compete.",
-  );
+  check(players.length, "Join or create a team to compete.");
   check(
     round.judge !== "cf" || players.every((p) => p.cf_handle),
     "Each entrant needs a linked Codeforces handle.",
@@ -299,11 +293,7 @@ async function register(
     rows: [entry],
   } = await db.query(
     `insert into camp_entries(round_id,team_id,name) values($1,$2,$3) returning id`,
-    [
-      round.id,
-      solo ? null : team,
-      solo ? players[0].name : players[0].team_name,
-    ],
+    [round.id, team, players[0].team_name],
   );
   await db.query(
     `insert into camp_players(round_id,entry_id,user_id,handle,name)
@@ -492,11 +482,12 @@ async function change(
         );
       } else {
         check(
-          round.mode === "solo" || me.captain,
-          "The captain registers your team.",
+          round.mode === "sprint",
+          "No registration needed. Submit once the round starts.",
         );
+        check(me.captain, "The captain registers your team.");
         if (body.action === "register")
-          await register(db, round, guild, user, me.team_id);
+          await register(db, round, guild, me.team_id);
         else
           await db.query(
             `delete from camp_entries e using camp_players p where p.entry_id=e.id and p.round_id=$1 and p.user_id=$2`,

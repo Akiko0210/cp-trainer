@@ -6,7 +6,7 @@ after(() => pool.end());
 before(() => problems(60, ["scoring pool"]));
 const MINUTES = { sprint: 60, icpc: 300, solo: 300, marathon: 10080 };
 
-/** A live round with `n` registered teams, begun `ago` minutes ago. */
+/** A live round and `n` full teams, begun `ago` minutes ago. Only sprints register. */
 async function live(mode, n = 2, ago = 50) {
   const c = await camp();
   const teams = [];
@@ -17,7 +17,8 @@ async function live(mode, n = 2, ago = 50) {
     for (const t of fields.topics) await problems(20, [t]);
   }
   const id = await c.round(mode, fields);
-  for (const t of teams) await c.act(t.captain, "register", { id });
+  if (mode === "sprint") for (const t of teams) await c.act(t.captain, "register", { id });
+  await q("update camp_seats set joined_at=now()-interval '9 days' where guild_id=$1", [c.guild]);
   await startAgo(id, ago);
   const set = await problemsOf(id);
   const of = async (team) => (await scoresOf(id)).find((s) => s.team === team.id);
@@ -64,8 +65,9 @@ describe("ICPC scoring", () => {
   });
 
   test("teams without a solve share last place and earn nothing", async () => {
-    const { c, id, set, teams: [a] } = await live("icpc", 3);
+    const { c, id, set, teams: [a, b, d] } = await live("icpc", 3);
     await submit(id, a.captain, set[0], 5);
+    for (const t of [b, d]) await submit(id, t.captain, set[0], 6, "WRONG_ANSWER");
     const { scores } = await c.view(c.leader);
     assert.deepEqual(scores.map((s) => [s.place, s.points]), [[1, 10], [2, 0], [2, 0]]);
   });
@@ -150,7 +152,6 @@ describe("league points", () => {
     const c = await camp();
     const me = await c.member();
     const id = await c.round("solo");
-    await c.act(me, "register", { id });
     await startAgo(id, 30);
     await submit(id, me, (await problemsOf(id))[0], 5);
     const [score] = (await c.view(me)).scores;
@@ -190,13 +191,13 @@ describe("which submissions count", () => {
     assert.equal((await tooLate.of(tooLate.teams[0])).solves, 0);
   });
 
-  test("other problems, unregistered members and manual solves are ignored", async () => {
+  test("other problems, members without a team and manual solves are ignored", async () => {
     const { c, id, set, teams: [a], of } = await live("icpc", 1);
     const [foreign] = await problems(1);
     await submit(id, a.captain, foreign, 5);
     await submit(id, await c.member(), set[0], 5);
     await submit(id, a.captain, set[1], 5, "OK", { source: "manual" });
-    assert.equal((await of(a)).solves, 0);
+    assert.equal(await of(a), undefined);
     assert.deepEqual((await c.view(a.captain, id)).runs, []);
   });
 
@@ -230,8 +231,6 @@ describe("which submissions count", () => {
     const me = await x.member();
     await q("insert into guild_memberships(guild_id,user_id,joined_at) values($1,$2,now()-interval '9 days')", [y.guild, me]);
     const ids = [await x.round("solo"), await y.round("solo")];
-    await x.act(me, "register", { id: ids[0] });
-    await y.act(me, "register", { id: ids[1] });
     const [shared] = await problemsOf(ids[0]);
     await q("delete from camp_problems where round_id=$1", [ids[1]]);
     await q("insert into camp_problems values($1,$2,1,'mixed')", [ids[1], shared]);

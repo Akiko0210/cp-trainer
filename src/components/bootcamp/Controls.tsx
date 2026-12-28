@@ -266,7 +266,7 @@ export function Teams({
           }}
         >
           <label className="min-w-0 flex-1 font-semibold">
-            Start a team of three
+            Start a team
             <input
               required
               className={field + " mt-2"}
@@ -278,7 +278,7 @@ export function Teams({
           </label>
           <button className={action}>Create team</button>
           <p className="w-full text-xs text-muted">
-            Invite two guild members as captain. Joining or creating a team
+            Play alone or invite up to two guild members as captain. Joining or creating a team
             closes other invitations in this guild.
           </p>
         </form>

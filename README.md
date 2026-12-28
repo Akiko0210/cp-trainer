@@ -132,15 +132,28 @@ The header, dashboard and live stream follow the current selection:
 ### ICPC Bootcamp
 
 1. Choose an **ICPC Bootcamp** in Guilds. Under **Teams**, create a team and
-   invite two members, or accept an invitation. Pending invitations reserve
-   seats for a week. Only the captain registers a full roster. Leaving cancels
-   future team entries and transfers captaincy by seniority. Live and historical
-   rosters stay fixed. Each bootcamp has independent membership and teams.
-2. Leaders and officers use **New round** to schedule training. Captains
-   register under **Rounds** before the clock starts. Individual events are
-   open to any member. For Codeforces, link each handle before registration
-   and submit on Codeforces with that handle. For Kattis, open a problem from
-   the round and submit in that editor. Only round-bound jobs score.
+   invite up to two members, or accept an invitation. A team is one to three
+   people. Pending invitations reserve seats for a week. Leaving transfers
+   captaincy by seniority. Each bootcamp has independent membership and teams.
+2. Leaders and officers use **New round** to schedule training. **Marathons and
+   5-hour rounds need no registration.** Any team can start at any point before
+   the end, and appears on the leaderboard with its first
+   submission, accepted or not. Individual rounds work the same way for any
+   member. The clock is the round's, so a late start doesn't reset penalties.
+   Sprints last an hour, so the captain still registers before the start.
+   For Codeforces, link your handle and submit there. For Kattis, open a problem
+   from the round and submit in that editor. Only round-bound jobs score.
+
+   A team can grow during a marathon or 5-hour round. Each player counts from the
+   moment they joined the team, up to three players per team per round. Someone who
+   leaves still counts for that round, so leaving doesn't free a spot. In a sprint
+   the lineup is fixed at registration.
+
+   **Submissions**, above the problem list, shows everything the players in a live
+   round send, wrong answers included. Yours appears a few seconds after you submit,
+   first as *Received, judging…*. In a marathon this needs someone in the guild to
+   have CP Trainer open; if you were the only one, it catches up when you come back.
+   Otherwise solves arrive with the regular sync. **Sync submissions** checks at once.
 3. Open a round from **Rounds** to see problems, standings and insights.
    A marathon has three topic cards and an **Overall** card. Overall adds
    the three solve counts and shows all 60 problems when selected. Each
@@ -150,7 +163,7 @@ The header, dashboard and live stream follow the current selection:
    Only the overall placement earns league points.
    **Unsolved** excludes later practice solves. **Retry** narrows that list to
    attempted problems. Open a result to see the attempts for that problem.
-4. **Insights** starts with the registered team or individual. For spectators,
+4. **Insights** starts with your team, or you in an individual round. For spectators,
    the leader is the starting point. Select a competitor to compare, then
    select them again to remove the comparison. In ICPC and individual rounds
    the graph tracks distinct accepted problems from 0:00 to 5:00. Sprints
@@ -188,8 +201,10 @@ known guild solves, and prefer previously unused problems. Marathon topics
 default to DP, graphs and math. With weekly repeat enabled, the worker draws
 the next set when the current week begins. Register again for the new week.
 Cancel the upcoming week to stop the series. Codeforces results depend on
-mirror freshness. Sprints and five-hour contests use arena polling, marathons
-use normal sync or **Sync my submissions**. A public handle alone does not
+mirror freshness. Sprints and five-hour contests are watched by the arena loop
+for as long as they run. Marathons are watched only while someone in the guild has
+the app open, because a whole week of it would keep the database awake. The regular
+sync covers the rest. A public handle alone does not
 prove account ownership. Use coach-confirmed rosters for private practice.
 
 ### Who holds what
@@ -254,6 +269,9 @@ settings for the OAuth app that issued this client ID. Register the exact
 callback for the local instance. GitHub lets you add the local callback
 alongside an existing callback, so you can keep the same client credentials.
 For the demo on port 3307, add `http://localhost:3307/api/auth/callback`.
+GitHub treats `localhost` and `127.0.0.1` as different addresses, so
+`PUBLIC_ORIGIN` must use the registered one. In `next dev` the sign-in page
+moves to `PUBLIC_ORIGIN` when it was opened at another address.
 
 Start the worker with the same local database URLs. The worker reads its
 environment separately from Next.js. GitHub still verifies your identity and
@@ -269,9 +287,18 @@ cp -R public .next/standalone/
 HOSTNAME=127.0.0.1 PORT=3000 node --env-file=.env.local .next/standalone/server.js
 ```
 
-For a solo install bound to loopback, set `ENABLE_LOCAL_SIGNIN=1` and leave
-GitHub credentials unset to show **Continue as local user** in `next dev`.
-The button submits a form. Visiting a page or opening an invite skips that
+Two more sign-ins exist for testing, and only in `next dev`. A production build
+ignores both settings:
+
+- `ENABLE_LOCAL_SIGNIN=1` shows **Continue as local user**, which needs no
+  account. The first GitHub sign-in takes over that user if it has a Codeforces
+  handle and is the only one of its kind; the button then starts a new, empty
+  user.
+- `ENABLE_PASSWORD_SIGNIN=1` adds email and password accounts, for trying the
+  app as several people. Any address works, and nothing is emailed. Passwords
+  are stored as salted scrypt hashes in `password_logins`, and there is no reset.
+
+The local button submits a form. Visiting a page or opening an invite skips that
 action, and guild membership still requires **Join guild**.
 
 Each member links their own Codeforces handle (one handle per member, enforced),
@@ -376,25 +403,32 @@ permission, which is asked for in the click that accepts or sends a
 challenge; once granted they are **on by default** for anyone in a race, and
 the *Alerts* toggle in the room or the bell turns them off. A bullet room
 also refetches the instant an event about its own duel lands (skipping the
-usual coalescing), and carries a **Check now** button: just got AC? It wakes
-the worker's loop and has it poll you first, so the round settles after one
-Codeforces call instead of after the sleep and everyone ahead of you. A
+usual coalescing), and carries a **Check now** button that sends the worker's
+next look at once. A
 participant's tab keeps the live stream open while hidden for as long as
 they are in a match or the queue; spectators' tabs park as usual.
 
+**Submissions.** The players in a live duel, contest or match also see every
+submission each of them makes on its problems: *Received, judging…* first, then
+the verdict. It answers "did mine register?", and it shows how close the other
+side is. Wrong answers update the page but never send a notification.
+
 Solving happens on Codeforces as usual. Detection is the worker's arena loop
-([worker/arena.py](worker/arena.py)): while something is live it polls each
-participant's newest submissions through the same rate-limited queue as every
-other CF call, writes them into the ordinary mirror, and settles winners in
-SQL — first AC on the judge's clock, tie-broken by submission id, never by
-polling order. Only people actually in a race are polled (a duel's two, a
-battle's *matched* players, never its queue), because each costs 2.2 s of the
-one Codeforces lock per pass: a bullet duel is checked every ~6 s, a battle
-with 16 people in matches every ~35 s. The loop is *dormant unless something
-is live* — the app pokes it when a race starts, when a battle is scheduled or
-someone queues; it sleeps holding no connection until the next start, bell or
-poke; it parks itself when nothing needs it — because an always-on poll would
-keep a scale-to-zero database awake around the clock for a feature nobody is
+([worker/arena.py](worker/arena.py)): while something is live it asks Codeforces
+one question every 2.2 seconds, the last 1,000 submissions on the whole site, and
+picks the players out of the answer. One question covers everybody, so a race
+with 500 people is checked as often as a duel. New submissions and changed
+verdicts go into the ordinary mirror, and winners are settled in SQL — first AC
+on the judge's clock, tie-broken by submission id, never by when it was noticed.
+The regular sync shares the same rate-limited queue and the two take turns, so
+during a race a look goes out every 4.4 s while the sync runs, and the sync takes
+about twice as long. If the list doesn't reach back to the last look (a restart,
+or a contest so big that 1,000 submissions went by), the racers are each asked
+about once, directly. The loop is *dormant unless something is live* — the app
+pokes it when a race starts, when a battle is scheduled or someone queues; it
+sleeps until the next start, bell or poke, and holds no database connection
+even between looks; it parks itself when nothing needs it — because an always-on
+poll would keep a scale-to-zero database awake around the clock for a feature nobody is
 using at 4am. Every clock-driven transition (expiry, timeout, the bell, the
 knockout) lives in one SQL function, `arena_sweep`, that the app also runs
 lazily before each arena request, so a dead worker degrades to *slow*, never
@@ -566,8 +600,9 @@ You see the results in two places. Each area page lists its **Techniques**, and
 each technique lists its problems from both judges. **Hint**, on an ICPC set and
 on the solve page, names the technique first and shows the approach only on a
 second click. Both leave out any problem you are competing on at that moment, in
-a virtual contest, bootcamp round, duel, guild contest or battle. The server
-checks this, not the page.
+a virtual contest, bootcamp round, duel, guild contest or battle. An open
+bootcamp round counts for the whole guild, since anyone may still join. The
+server checks this, not the page.
 
 It can be wrong, and the page says so. Codeforces offers no statements through
 its API, so there the model gets the title, tags and rating, and is told to say

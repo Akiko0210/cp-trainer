@@ -140,11 +140,12 @@ def event(conn, rid, uid, slug):
         """
         select r.title,r.starts,r.ends,clock_timestamp() as now from camp_rounds r
         join camp_problems cp on cp.round_id=r.id join problem_catalog pc on pc.id=cp.problem_id
-        join camp_players p on p.round_id=r.id
-        join guild_memberships m on m.guild_id=r.guild_id and m.user_id=p.user_id
-        where r.id=%s and p.user_id=%s and pc.source='kattis' and pc.external_id=%s
+        join guild_memberships m on m.guild_id=r.guild_id
+        where r.id=%s and m.user_id=%s and pc.source='kattis' and pc.external_id=%s
         and not r.cancelled and r.judge='kattis' and r.starts<=now() and now()<r.ends+interval '7 days'
-        for share of m,p,r
+        and (exists(select from camp_players p where p.round_id=r.id and p.user_id=m.user_id)
+          or camp_eligible(r.id,m.user_id,clock_timestamp()))
+        for share of m,r
     """,
         (rid, uid, slug),
     ).fetchone()
@@ -284,13 +285,15 @@ def finish(job, result):
             (uid, pid, job["created"], external, verdict, job["language"]),
         )
         if rid:
+            conn.execute("select camp_enter(%s,%s,%s)", (rid, uid, job["created"]))
             conn.execute(
                 """insert into camp_attempts(round_id,entry_id,user_id,problem_id,
                 external_id,sent,verdict)
                 select r.id,p.entry_id,p.user_id,j.problem_id,%s,j.created,%s
                 from kattis_jobs j join camp_rounds r on r.id=j.round_id
                 join camp_players p on p.round_id=r.id and p.user_id=j.user_id
-                where j.id=%s and j.created>=r.starts and j.created<r.ends+interval '7 days'
+                join camp_entries e on e.id=p.entry_id
+                where j.id=%s and j.created>=greatest(r.starts,e.since) and j.created<r.ends+interval '7 days'
                 and (j.created>=r.ends or now()<r.ends+interval '2 hours')
                 on conflict do nothing""",
                 (external, verdict, job["id"]),

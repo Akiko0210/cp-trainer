@@ -6,6 +6,7 @@ import { ActionButton, BigClock, fmtDur, LoadingCard, useAct, useNow, useRaceFlo
 import { Podium, RecordList, TierLadder, TierPill, MatchRow } from "./battle-ui";
 import { StatusPill } from "./BattlesPanel";
 import { useGuildFetch, useGuildLive, useLiveHold } from "./GuildLive";
+import Submissions from "./Submissions";
 import { Avatar, shortName } from "./guild-ui";
 import {
   AlertsToggle,
@@ -447,6 +448,9 @@ function MyMatchCard({
           opens on Codeforces
         </div>
       </a>
+      <div className="mt-3">
+        <Submissions items={battle.attempts} meId={meId} first={3} />
+      </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">
           First accepted solution climbs to tier {match.tier + 1}; the other side

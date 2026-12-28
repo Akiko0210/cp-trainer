@@ -87,6 +87,11 @@ Solve state there comes from this app's own timer, never from scraping.
 - Kattis statements go to the model only when the page shows an open license,
   and are never stored.
 
+**Open Bootcamp rounds.** Marathons and 5-hour rounds have no registration.
+`camp_enter` in the schema is the only thing that creates their entries, on a
+first submission from either judge. Eligibility is `camp_eligible`, so change
+the rule there and keep the wording in `entry.ts` in step.
+
 **Motion.** FLIP measures `offsetTop`, never `getBoundingClientRect().top`, and
 is skipped when `document.visibilityState !== "visible"` — a background tab never
 runs `requestAnimationFrame`, so the inverse transform would never be released.

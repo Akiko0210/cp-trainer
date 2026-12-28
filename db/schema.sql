@@ -1202,6 +1202,9 @@ create table if not exists camp_rounds (
   created_by bigint not null references users,
   cancelled boolean not null default false
 );
+-- The difficulty a sprint draws from. Null means no limit on that side.
+alter table camp_rounds add column if not exists min_rating int;
+alter table camp_rounds add column if not exists max_rating int;
 create index if not exists camp_schedule on camp_rounds(guild_id, starts desc);
 create table if not exists camp_problems (
   round_id bigint references camp_rounds on delete cascade,
@@ -1434,8 +1437,10 @@ declare
   lane_num int := 0;
   n int;
   gid bigint;
+  low int;
+  high int;
 begin
-  select guild_id into strict gid from camp_rounds where id=rid;
+  select guild_id,min_rating,max_rating into strict gid,low,high from camp_rounds where id=rid;
   foreach lane in array lanes loop
     insert into camp_problems(round_id,problem_id,pos,topic)
     select rid,id,lane_num*amount+row_number() over(order by rating,id),lane from (
@@ -1444,6 +1449,7 @@ begin
         join camp_rounds r on r.id=cp.round_id where r.guild_id=gid and not r.cancelled
         group by cp.problem_id) history on history.problem_id=pc.id
       where pc.source='cf' and pc.active and pc.contest_id is not null and pc.rating is not null
+        and (low is null or pc.rating>=low) and (high is null or pc.rating<=high)
         and (lane='mixed' or lane=any(pc.tags))
         and not ('interactive'=any(pc.tags))
         and not exists(select from camp_problems where round_id=rid and problem_id=pc.id)

@@ -8,7 +8,9 @@ import {
   Teams,
   action,
   box,
+  difficulty,
   formats,
+  lasts,
   quiet,
   type Command,
 } from "./Controls";
@@ -108,7 +110,8 @@ export function Rounds({ data }: { data: CampData }) {
                             </span>
                           </h3>
                           <p className="mt-1 text-xs text-muted">
-                            {formats[r.mode][0]} · {formats[r.mode][1]} ·{" "}
+                            {formats[r.mode][0]} · {lasts(r)} ·{" "}
+                            {difficulty(r) && difficulty(r) + " · "}
                             <LocalTime
                               iso={new Date(r.starts).toISOString()}
                               mode="dateTime"
@@ -476,7 +479,8 @@ export default function Bootcamp({
                     iso={new Date(round.starts).toISOString()}
                     mode="dateTime"
                   />{" "}
-                  · {formats[round.mode][1]} ·{" "}
+                  · {lasts(round)} · {round.count} problem{round.count === 1 ? "" : "s"} ·{" "}
+                  {difficulty(round) && difficulty(round) + " · "}
                   {round.judge === "cf" ? "Codeforces" : "Kattis"}
                 </h2>
                 <p className="mt-1 text-muted">{formats[round.mode][2]}</p>

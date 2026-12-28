@@ -35,6 +35,16 @@ describe("scheduling", () => {
       ["solo", { count: 11 }, /7–10/],
       ["solo", { count: 7.5 }, /7–10/],
       ["solo", { name: "x" }, /2–48/],
+      ["sprint", { count: 0 }, /1–100/],
+      ["sprint", { count: 101 }, /1–100/],
+      ["sprint", { count: "" }, /1–100/],
+      ["sprint", { minutes: 0 }, /1–1440/],
+      ["sprint", { minutes: 1441 }, /1–1440/],
+      ["sprint", { minutes: 1.5 }, /1–1440/],
+      ["sprint", { low: 700 }, /800 and 3500/],
+      ["sprint", { high: 3600 }, /800 and 3500/],
+      ["sprint", { low: "hard" }, /800 and 3500/],
+      ["sprint", { low: 1600, high: 1200 }, /above the highest/],
       ["marathon", { topics: undefined }, /three different/],
       ["marathon", { topics: topics.slice(1) }, /three different/],
       ["marathon", { topics: [topics[0], topics[0], topics[1]] }, /three different/],
@@ -42,6 +52,33 @@ describe("scheduling", () => {
     ])
       await assert.rejects(c.round(mode, fields), message, JSON.stringify([mode, fields]));
     assert.deepEqual((await c.view(c.leader)).rounds, []);
+  });
+
+  test("a sprint uses its own number of problems, length and difficulty", async () => {
+    const c = await camp();
+    await problems(12, [uniq("hard")], { rating: 3400 }); // rated 3401–3412
+    const ratings = async (id) => (await q(
+      "select rating from camp_problems join problem_catalog p on p.id=problem_id where round_id=$1", [id],
+    )).map((r) => r.rating);
+
+    const id = await c.round("sprint", { count: 5, minutes: 90, low: "3401", high: "3410" });
+    assert.equal(Number((await roundRow(id)).hours), 1.5);
+    const drawn = await ratings(id);
+    assert.equal(drawn.length, 5);
+    assert.ok(drawn.every((r) => r >= 3401 && r <= 3410), String(drawn));
+    const shown = (await c.view(c.leader)).rounds.find((r) => r.id === id);
+    assert.deepEqual([shown.low, shown.high, shown.count], [3401, 3410, 5]);
+
+    assert.ok((await ratings(await c.round("sprint", { count: 3, low: 3401, high: "" }))).every((r) => r >= 3401));
+    assert.ok((await ratings(await c.round("sprint", { count: 30, low: "", high: 1060 }))).every((r) => r <= 1060));
+    assert.equal((await ratings(await c.round("sprint", { count: 1, minutes: 1440 }))).length, 1);
+    await assert.rejects(c.round("sprint", { count: 13, low: 3401, high: 3412 }), /Too few fresh problems/);
+  });
+
+  test("the sprint settings do not change the other formats", async () => {
+    const c = await camp();
+    const r = await roundRow(await c.round("icpc", { minutes: 20, low: 3500, high: 900 }));
+    assert.deepEqual([Number(r.hours), r.min_rating, r.max_rating], [5, null, null]);
   });
 
   test("only marathons repeat weekly", async () => {
@@ -125,6 +162,9 @@ describe("scheduling", () => {
     assert.deepEqual(await problemsOf(full), ids, "ICPC rounds keep the full set");
     assert.deepEqual(await problemsOf(await c.round("sprint", { set: set.id, count: 7 })), ids.slice(0, 7));
     await assert.rejects(c.round("sprint", { set: set.id, count: 10 }), /not have enough/);
+    const all = await c.round("sprint", { set: set.id, count: 9, low: 3000 });
+    assert.deepEqual(await problemsOf(all), ids, "archive problems have no rating to filter by");
+    assert.equal((await roundRow(all)).min_rating, null);
     await assert.rejects(c.round("icpc", { set: 2 ** 40 }), /not have enough/);
   });
 

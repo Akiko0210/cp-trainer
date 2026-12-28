@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { indexResults, problemLink } from "../../src/components/bootcamp/Board.tsx";
+import { indexResults, problemLink, Standings } from "../../src/components/bootcamp/Board.tsx";
 import { clock, phase } from "../../src/components/bootcamp/Bootcamp.tsx";
 import { League, standings } from "../../src/components/bootcamp/League.tsx";
 import { elapsed, firstSolves } from "../../src/components/bootcamp/SolveGraph.tsx";
@@ -176,5 +176,42 @@ describe("submission list", () => {
   });
   test("says when a submission is still being judged", () => {
     for (const verdict of [null, "TESTING"]) assert.match(show(verdict), /Received, judging/);
+  });
+});
+
+describe("round standings", () => {
+  const score = (id, place, solves, extra = {}) => ({
+    id, team_id: id, name: "T" + id, place, solves, firsts: 0, penalty: 0, mine: false, ...extra,
+  });
+  const show = (mode, scores, { ends = at(1), teams = [{ id: 1, name: "T1" }, { id: 9, name: "Newcomers" }] } = {}) =>
+    renderToStaticMarkup(createElement(Standings, {
+      data: { now: NOW, teams, members: [{ id: 5, name: "Nora", team: 9 }], players: [{ entry: 1, player: 2, name: "Luna" }] },
+      round: { id: 1, mode, ends }, scores, me: 5, inspect() {},
+    }));
+  const rows = (html) => [...html.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+
+  test("lists teams that haven't submitted, at zero and without a rank, while a round is open to them", () => {
+    for (const mode of ["marathon", "icpc"]) {
+      const list = rows(show(mode, [score(1, 1, 2)]));
+      assert.equal(list.length, 2);
+      assert.match(list[0], /^Rank 1 .*T1.*Luna.* 2 solved$/);
+      assert.match(list[1], /^— .*Newcomers You Nora.* 0 solved$/);
+    }
+  });
+
+  test("leaves them out once the round is over, in sprints and in individual rounds", () => {
+    assert.equal(rows(show("marathon", [score(1, 1, 2)], { ends: at(0) })).length, 1);
+    assert.equal(rows(show("sprint", [score(1, 1, 2, { firsts: 1 })])).length, 1);
+    assert.equal(rows(show("solo", [score(1, 1, 2, { team_id: null })])).length, 1);
+  });
+
+  test("ranks only teams that scored, and marks ties", () => {
+    const list = rows(show("marathon", [score(1, 1, 2), score(2, 1, 2), score(3, 3, 0)], { teams: [] }));
+    assert.deepEqual(list.map((r) => /^(Tied for rank 1|Rank \d|—)/.exec(r)[0]), ["Tied for rank 1", "Tied for rank 1", "—"]);
+  });
+
+  test("shows claims in sprints and penalty in 5-hour rounds", () => {
+    assert.match(rows(show("sprint", [score(1, 1, 4, { firsts: 3 })]))[0], /3 claims$/);
+    assert.match(rows(show("icpc", [score(1, 1, 4, { penalty: 215 })], { teams: [] }))[0], /215 penalty 4 solved$/);
   });
 });

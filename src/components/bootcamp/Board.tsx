@@ -5,6 +5,7 @@ import { topic, field } from "./Controls";
 import { topicStandings } from "./topic-standings";
 import { elapsed } from "./SolveGraph";
 import Submissions from "../Submissions";
+import { TeamRow } from "./TeamRow";
 import { VerdictCode } from "../ui";
 
 type Props = { data: CampData; round: Round; scores: Score[] };
@@ -506,57 +507,82 @@ export function Board({
 }
 
 export function Standings({
+  data,
   round,
   scores,
+  me,
   inspect,
-}: Pick<Props, "round" | "scores"> & { inspect: (id?: number) => void }) {
+}: Props & { me: number; inspect: (id?: number) => void }) {
+  const solo = round.mode === "solo";
   const sprint = round.mode === "sprint";
-  const penalty = round.mode === "icpc" || round.mode === "solo";
+  const penalty = round.mode === "icpc" || solo;
   const base = scores.find((s) => s.mine) ?? scores[0];
-  const grid =
-    "grid grid-cols-[2rem_1fr_auto_5rem] sm:grid-cols-[3rem_1fr_auto_8rem] items-center gap-2 px-2 sm:px-4";
+  const value = (s: Score) => (sprint ? s.firsts : s.solves);
+  // Any team can still join a live marathon or 5-hour round, so the ones that
+  // haven't submitted are listed too. A sprint's teams are set at registration.
+  const waiting =
+    solo || sprint || data.now >= +new Date(round.ends)
+      ? []
+      : data.teams.filter((t) => !scores.some((s) => s.team_id === t.id));
+  const label = sprint ? "claims" : "solved";
+  if (!scores.length && !waiting.length)
+    return (
+      <p className="py-6 text-muted">
+        {sprint
+          ? "No registrations."
+          : `No submissions yet. ${solo ? "Players" : "Teams"} appear here after their first one.`}
+      </p>
+    );
   return (
-    <section>
-      <div className={grid + " pb-3 text-xs text-muted"}>
-        <span>#</span>
-        <span>{round.mode === "solo" ? "Player" : "Team"}</span>
-        <span>
-          {sprint ? "Claims" : penalty ? "Solved / Penalty" : "Solved"}
-        </span>
-      </div>
-      {scores.map((s) => (
-        <div
-          className={
-            grid +
-            " border-t border-line py-2 " +
-            (s.mine ? "bg-accent-soft" : "")
-          }
-          key={s.id}
-        >
-          <span className="num text-muted">{s.place}</span>
-          <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
-            {s.name}
-            {s.mine && <span className="text-xs text-muted"> · You</span>}
-          </span>
-          <span className="num text-right">
-            {sprint ? s.firsts : s.solves}
-            {penalty && " / " + s.penalty}
-          </span>
-          <button
-            className="py-2 text-right text-accent-dk hover:underline"
+    <ol aria-label="Round standings" className="@container space-y-1.5">
+      {scores.map((s) => {
+        const roster = solo
+          ? ""
+          : data.players
+              .filter((p) => p.entry === s.id)
+              .map((p) => p.name)
+              .join(" · ");
+        const scored = value(s) > 0;
+        return (
+          <TeamRow
+            key={s.id}
+            name={s.name}
+            place={scored ? s.place : undefined}
+            tied={scored && scores.some((o) => o !== s && o.place === s.place)}
+            mine={s.mine}
+            detail={
+              penalty ? (
+                <>
+                  <span className="@[34rem]:hidden">
+                    {s.penalty} penalty{roster && " · "}
+                  </span>
+                  {roster}
+                </>
+              ) : (
+                roster
+              )
+            }
+            detailTitle={roster}
+            metrics={penalty ? [{ label: "penalty", value: s.penalty }] : []}
+            score={{ label, value: value(s) }}
+            title={s === base ? "Insights" : "Compare"}
             onClick={() => inspect(s === base ? undefined : s.id)}
-          >
-            {s === base ? "Insights" : "Compare"}
-          </button>
-        </div>
-      ))}
-      {!scores.length && (
-        <p className="py-6 text-muted">
-          {sprint
-            ? "No registrations."
-            : `No submissions yet. ${round.mode === "solo" ? "Players" : "Teams"} appear here after their first one.`}
-        </p>
-      )}
-    </section>
+          />
+        );
+      })}
+      {waiting.map((t) => {
+        const members = data.members.filter((m) => m.team === t.id);
+        return (
+          <TeamRow
+            key={"team-" + t.id}
+            name={t.name}
+            mine={members.some((m) => m.id === me)}
+            detail={members.map((m) => m.name).join(" · ") || "No current roster"}
+            metrics={penalty ? [{ label: "penalty", value: 0 }] : []}
+            score={{ label, value: 0 }}
+          />
+        );
+      })}
+    </ol>
   );
 }

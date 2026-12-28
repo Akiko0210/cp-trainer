@@ -276,6 +276,7 @@ async function schedule(
       `insert into camp_problems(round_id,problem_id,pos,topic)
       select $1,p.id,row_number() over(order by sp.ordering,p.id),'archive'
       from contest_set_problems sp join problem_catalog p on p.id=sp.problem_id
+      join offered_sets s on s.id=sp.set_id
       where sp.set_id=$2 and p.source='kattis' order by sp.ordering,p.id limit $3`,
       [r.id, set, sprint ? count : null],
     );

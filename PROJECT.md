@@ -70,7 +70,7 @@ Sync now, verdict re-check), authenticated by a shared token.
 - **Honest status.** Timestamps render in the viewer's timezone (§4.9), and the
   sync card says **stale** when nothing has completed for two hours instead of
   claiming "up to date" forever (§7.2).
-- **Practice beyond Codeforces.** 165 classified ICPC contest sets (§10.2) with
+- **Practice beyond Codeforces.** 78 verified ICPC contest sets (§10.2) with
   5-hour virtual contests judged by Kattis from the member's own account, without
   scraping anyone's solve state (§10.1);
   mistake tagging feeds a review queue and the recommender.
@@ -786,8 +786,9 @@ fix.
   the 2024+ "… Central Division" naming is a *regional*, not a championship; and
   `\bcodesprint\b` never matched "CodeSprintLA", so Code Jam sets survived the
   non-ICPC filter.
-- **Partial data made honest.** Sets Kattis only partially publishes (some regionals
-  list a single problem) are *marked* rather than left looking broken.
+- **Only whole contests offered.** Comparing problem names with the real contests
+  confirmed 78 sets as exact. The rest (incomplete, merged, practice or impossible
+  to check) are hidden rather than offered as if they were the real thing.
 - **Documentation correction.** The crawl finds **171** sources; **165** survive
   classification. The README had been claiming 171.
 

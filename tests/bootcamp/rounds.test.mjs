@@ -147,7 +147,9 @@ describe("scheduling", () => {
 
   test("an archive round uses its Kattis problems in order", async () => {
     const c = await camp();
-    const set = await one("insert into contest_sets(slug,name,url) values($1,'Finals','https://x.test') returning id", [uniq("s")]);
+    const confirmed = "ICPC World Finals 2021";
+    await q("delete from contest_sets where slug=$1", [confirmed]);
+    const set = await one("insert into contest_sets(slug,name,url) values($1,'Finals','https://x.test') returning id", [confirmed]);
     const ids = [];
     for (let i = 0; i < 9; i++) {
       const slug = uniq("k");
@@ -166,6 +168,9 @@ describe("scheduling", () => {
     assert.deepEqual(await problemsOf(all), ids, "archive problems have no rating to filter by");
     assert.equal((await roundRow(all)).min_rating, null);
     await assert.rejects(c.round("icpc", { set: 2 ** 40 }), /not have enough/);
+    // A set that is not on offer cannot be drawn from, even by its id.
+    await q("update contest_sets set slug=$2 where id=$1", [set.id, uniq("s")]);
+    await assert.rejects(c.round("icpc", { set: set.id }), /not have enough/);
   });
 
   test("problems stay hidden from everyone until the start", async () => {

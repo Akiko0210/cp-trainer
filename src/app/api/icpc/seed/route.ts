@@ -45,8 +45,8 @@ export async function GET() {
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
   const row = await one<{ sets: number; problems: number }>(
-    `select (select count(*) from contest_sets)::int as sets,
-            (select count(*) from contest_set_problems)::int as problems`,
+    `select (select count(*) from offered_sets)::int as sets,
+            (select count(*) from contest_set_problems sp join offered_sets s on s.id=sp.set_id)::int as problems`,
   );
   return NextResponse.json(row);
 }

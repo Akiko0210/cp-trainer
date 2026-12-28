@@ -217,18 +217,6 @@ function SetRow({ set }: { set: ContestSet }) {
 
         <span className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 truncate text-sm">{set.name}</span>
-          {/* Kattis publishes only a handful of problems for some contests —
-              say so rather than let a 1-problem "regional" look broken. */}
-          {set.problem_count < 5 && (
-            <span
-              className="shrink-0 rounded-md bg-card-2 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted"
-              title={`Kattis publishes only ${set.problem_count} problem${
-                set.problem_count === 1 ? "" : "s"
-              } from this contest`}
-            >
-              partial
-            </span>
-          )}
         </span>
 
         <span

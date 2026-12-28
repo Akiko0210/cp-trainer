@@ -5,7 +5,7 @@ import { after, beforeEach, describe, test } from "node:test";
 import { POST as start } from "../../src/app/api/icpc/sessions/route.ts";
 import { GET as read, PATCH as change } from "../../src/app/api/icpc/sessions/[id]/route.ts";
 import { POST as mistake } from "../../src/app/api/mistakes/route.ts";
-import { getContest, getOpenSession, getPastSessions, getSetDetail } from "../../src/lib/icpc-queries.ts";
+import { getContest, getContestSets, getLadder, getOpenSession, getPastSessions, getSetDetail, getSetFilterOptions } from "../../src/lib/icpc-queries.ts";
 import { jar } from "../support/next-stubs.mjs";
 import { camp, join, one, pool, q, uniq, user } from "../support/camp.mjs";
 
@@ -35,6 +35,28 @@ async function makeSet(size = 3) {
   }
   return { id: set.id, slug, problems };
 }
+describe("sets on offer", () => {
+  test("are only confirmed contests, but past sessions on the others stay", async () => {
+    const who = await user();
+    const real = await makeSet();
+    const other = await makeSet();
+    const name = "ICPC World Finals 2021", series = uniq("series");
+    await q("delete from contest_sets where slug=$1", [name]);
+    await q("update contest_sets set slug=$2 where id=$1", [real.id, name]);
+    await q("update contest_sets set series=$2,level=$2,region='Europe',year=2009 where id=any($1)", [[real.id, other.id], series]);
+    await contest(who, other, 400, { ended: 300 });
+
+    assert.deepEqual((await getContestSets(who, { series })).map((s) => s.id), [real.id]);
+    const { series: options, levels } = await getSetFilterOptions();
+    assert.equal(options.find((s) => s.series === series).n, 1);
+    assert.equal(levels.find((l) => l.level === series).n, 1);
+    assert.equal((await getLadder(who)).find((l) => l.level === series).sets, 1);
+
+    assert.equal((await getPastSessions(who)).length, 1);
+    assert.equal((await getSetDetail(who, other.slug)).problems.length, 3);
+  });
+});
+
 /** A contest that began `minutes` ago. */
 async function contest(who, set, minutes = 0, { duration = 18000, ended = null } = {}) {
   const row = await one(

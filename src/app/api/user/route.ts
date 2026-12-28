@@ -2,14 +2,15 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { fetchHandleInfo, HandleNotFound } from "@/lib/cf";
 import { bindCf, unbindCf } from "@/lib/cf-account";
-import { one } from "@/lib/db";
+import { one, q } from "@/lib/db";
+import { cleanName, NAME_HINT } from "@/lib/display-name";
 import { workerConfigured } from "@/lib/env";
 import { WorkerOfflineError, workerPost } from "@/lib/worker";
 
 /*
   Link a Codeforces handle to the signed-in account.
 
-  In v1 this created the single user row. Now identity comes from GitHub, so
+  In v1 this created the single user row. Now identity comes from signing in, so
   this only attaches (or changes) the handle — and it refuses a handle already
   claimed by someone else, because two members sharing a handle would make the
   club leaderboard meaningless. Changing to a *different* handle purges the
@@ -88,4 +89,15 @@ export async function DELETE() {
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   await unbindCf(user.id);
   return NextResponse.json({ ok: true });
+}
+
+/** Change the name other members see. */
+export async function PATCH(req: Request) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  const body = await req.json().catch(() => null);
+  const name = cleanName(body?.display_name);
+  if (!name) return NextResponse.json({ error: NAME_HINT }, { status: 400 });
+  await q("update users set display_name = $1 where id = $2", [name, user.id]);
+  return NextResponse.json({ display_name: name });
 }

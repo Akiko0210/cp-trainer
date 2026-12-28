@@ -5,17 +5,24 @@ import { one } from "@/lib/db";
 import { workerConfigured } from "@/lib/env";
 import { getCurrentUser, getSyncState } from "@/lib/queries";
 import KattisAccount from "./KattisAccount";
+import DisplayName from "./DisplayName";
 import LinkHandle from "./LinkHandle";
 import PairDevice from "./PairDevice";
 import RefreshIcpc from "./RefreshIcpc";
+import SignIns from "./SignIns";
 import SyncNow from "./SyncNow";
 import UnlinkHandle from "./UnlinkHandle";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
+  const { error } = await searchParams;
   const worker = workerConfigured();
   const [sync, icpc] = await Promise.all([
     getSyncState(user.id),
@@ -32,6 +39,16 @@ export default async function SettingsPage() {
       <h1 className="font-display mb-5 text-[26px] font-semibold tracking-tight">
         Settings
       </h1>
+      <Card className="mb-4">
+        <Label>Your name</Label>
+        <DisplayName name={user.display_name ?? ""} />
+      </Card>
+
+      <Card className="mb-4">
+        <Label>Sign-in</Label>
+        <SignIns userId={user.id} error={error} />
+      </Card>
+
       <Card className="mb-4">
         <Label>Codeforces account</Label>
         {user.cf_handle ? (

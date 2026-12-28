@@ -343,8 +343,8 @@ create table if not exists sync_state (
 -- Identity and guilds
 --
 -- v1 was single-user (`select * from users limit 1`). A shared leaderboard
--- needs real identity: GitHub OAuth (no password hashes in production), a
--- server-side session table, and a guild.
+-- needs real identity: GitHub, Google or a username and password, a server-side
+-- session table, and a guild.
 --
 -- These are `alter`s rather than part of `create table users` above so that
 -- this file stays replayable over a database created by any earlier version —
@@ -363,6 +363,10 @@ alter table users add column if not exists last_seen_at     timestamptz;
 -- `on conflict (github_id)`, which is exactly what the sign-in upsert uses.
 create unique index if not exists users_github_id on users (github_id);
 
+-- Google's account id ("sub"), never the email address, which can change.
+alter table users add column if not exists google_id text;
+create unique index if not exists users_google_id on users (google_id);
+
 -- Opaque random token in an HTTP-only cookie; the row is the source of truth
 -- so a session can be revoked server-side.
 create table if not exists sessions (
@@ -375,14 +379,28 @@ create table if not exists sessions (
 create index if not exists sessions_user on sessions (user_id);
 create index if not exists sessions_expiry on sessions (expires_at);
 
--- Email and password sign-in, for local testing only (see passwordSignInEnabled
--- in src/lib/auth.ts). Production never writes here. Its own table, so that a
--- hash can't ride along with a `select` on users.
+-- Username and password sign-in. Its own table, so that a hash can't ride along
+-- with a `select` on users.
 create table if not exists password_logins (
   user_id    bigint primary key references users(id) on delete cascade,
-  email      text not null unique, -- lower case
+  username   text not null unique, -- lower case
   hash       text not null,
   created_at timestamptz not null default now()
+);
+-- It was called email while these accounts were for local testing only.
+do $$ begin
+  if exists(select from information_schema.columns where table_schema = current_schema()
+              and table_name = 'password_logins' and column_name = 'email') then
+    alter table password_logins rename column email to username;
+  end if;
+end $$;
+
+-- Recent sign-in attempts. In the database because serverless instances share no
+-- memory. Keys are hashed, so no network addresses are kept here.
+create table if not exists auth_limits (
+  key       text primary key,
+  n         int not null,
+  resets_at timestamptz not null
 );
 
 create table if not exists guilds (

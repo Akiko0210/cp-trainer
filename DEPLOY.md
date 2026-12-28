@@ -1,6 +1,6 @@
 # Deploying CP Trainer
 
-For a club: one URL your members sign into with GitHub, a database that
+For a club: one URL your members sign into, a database that
 survives restarts, and a worker that keeps everyone's Codeforces mirror fresh.
 
 ## What this app needs, and why "free" is a real choice
@@ -79,6 +79,9 @@ Everything below is one-time except step 6.
 Copy the client ID and generate a client secret. Each origin that uses this
 client must have its callback registered in the OAuth app settings.
 
+Google and username sign-in are optional: see
+[More ways to sign in](#more-ways-to-sign-in).
+
 ### 2. Point a domain at the box
 
 An `A` record for `cp.yourdomain.com` → the VM's IP. Caddy needs the DNS to
@@ -156,10 +159,10 @@ members can switch guilds from the guild page.
 
 ### 7. Sign in and start the guild
 
-Open the site, sign in with GitHub, link your Codeforces handle. The first
+Open the site, sign in, link your Codeforces handle. The first
 account is the operator. Create the guild, then share the invite **link** (not
 just the code) from the guild page — it survives sign-in, so a member who has
-never used the app lands back on the invite after authorising GitHub.
+never used the app lands back on the invite after signing in.
 
 Each member: sign in → link their handle → the worker picks them up within 30
 minutes.
@@ -318,6 +321,9 @@ step 0). Then, before deploying:
 | `GITHUB_CLIENT_SECRET` | from step 3 |
 | `PUBLIC_ORIGIN` | `https://cp-trainer.vercel.app` |
 | `ADMIN_GITHUB_LOGINS` | your GitHub login |
+
+To offer Google or username sign-in too, see
+[More ways to sign in](#more-ways-to-sign-in).
 
 There is no `WORKER_URL` and no `WORKER_TOKEN` here on purpose: this deployment
 has no worker process, and the app only demands a worker token when a worker is
@@ -504,11 +510,11 @@ stream client falls back to polling on its own.
 
 ### 7. Take the install, then open it up
 
-Visit the URL, **Sign in with GitHub**, and link your Codeforces handle. The
+Visit the URL, sign in, and link your Codeforces handle. The
 first account is the operator (or whoever `ADMIN_GITHUB_LOGINS` names).
 
 Create the guild, then share the invite **link** rather than the bare code — the
-link survives the GitHub round trip, so a member who has never used the app
+link survives signing in, so a member who has never used the app
 lands back on the invite after authorising instead of on a dashboard with no
 guild.
 
@@ -572,18 +578,51 @@ here, and changed nothing.
 
 ---
 
+## More ways to sign in
+
+Members without a GitHub account can use Google or a username. Both are off until
+their settings exist, and either works without the other. The GitHub settings stay
+required.
+
+**Google**
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create or
+   pick a project and fill in the OAuth consent screen: audience **External**,
+   scopes `openid`, `email` and `profile`.
+2. **Credentials → Create credentials → OAuth client ID → Web application**, with
+   the authorized redirect URI `https://<your origin>/api/auth/google/callback`.
+   It must match `PUBLIC_ORIGIN` exactly.
+3. Publish the app. While it is in testing, only the test users you list can
+   sign in.
+4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then redeploy.
+
+**Username and password**
+
+Set `ENABLE_PASSWORD_SIGNIN=1`, then redeploy. No email is sent or asked for, so
+nobody can reset a forgotten password. Tell members to connect Google or GitHub in
+Settings, or they lose the account with the password. Turning it off again locks
+out anyone who has no other sign-in, but deletes nothing.
+
+---
+
 ## Security notes
 
 What is already true of this branch, so you know what you are and aren't
 relying on:
 
-- **No passwords in production.** Sign-in is GitHub OAuth; sessions are opaque random
-  tokens in HTTP-only cookies, with the row in Postgres as the source of truth
-  so any session can be revoked server-side.
-- **The dev-only sign-ins cannot exist in production.** `/api/auth/local` and
-  `/api/auth/password` are gated on `NODE_ENV === "development"` plus
-  `ENABLE_LOCAL_SIGNIN=1` or `ENABLE_PASSWORD_SIGNIN=1`. Both require a
-  same-origin POST. Migrations still create an empty `password_logins` table.
+- **Sessions can be revoked.** They are opaque random tokens in HTTP-only cookies,
+  with the row in Postgres as the source of truth.
+- **Passwords are optional and hashed.** With `ENABLE_PASSWORD_SIGNIN=1`,
+  `password_logins` holds salted scrypt hashes. Sign-in attempts are limited per
+  username and per network address, and new accounts per address. The counts are
+  in Postgres (`auth_limits`) with the addresses hashed. The per-address limits
+  trust `X-Forwarded-For`, which Vercel and Caddy both overwrite; another proxy
+  must do the same. Changing a password signs out every other session.
+- **Sign-up says when a username is taken.** It has to. Sign-in gives the same
+  answer for a wrong password and an unknown username.
+- **The dev-only sign-in cannot exist in production.** `/api/auth/local` is gated
+  on `NODE_ENV === "development"` plus `ENABLE_LOCAL_SIGNIN=1`, and requires a
+  same-origin POST.
 - **The worker is not on the internet.** No published port, and every acting
   endpoint additionally requires `WORKER_TOKEN` — it can re-sync any member's
   history and crawl Kattis, so reaching it must not be the same as being
@@ -591,7 +630,8 @@ relying on:
 - **Postgres is not on the internet.** No published port; only the other
   containers can reach it.
 - **Operator actions are separated from membership.** Re-crawling Kattis is
-  restricted to `ADMIN_GITHUB_LOGINS`.
+  restricted to `ADMIN_GITHUB_LOGINS`. An operator who signs in another way must
+  connect GitHub in Settings.
 - **Paired devices are least-privilege.** The menu bar app's token can read
   your streak and nothing else — in particular it cannot mint another token.
   Revoke all of them from Settings.

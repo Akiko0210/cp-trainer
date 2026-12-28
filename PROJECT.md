@@ -50,7 +50,7 @@ Sync now, verdict re-check), authenticated by a shared token.
 | **Worker** | Python 3.13 · FastAPI · uvicorn · psycopg 3 (async for `LISTEN`) · httpx · uv for packaging |
 | **Database** | PostgreSQL 16 · `LISTEN/NOTIFY` triggers · multi-row `INSERT … ON CONFLICT` upserts · node-postgres + custom INT8 parser |
 | **Modeling** | Rasch / 1-PL IRT (Elo 400-scale) MAP fit, two-level with partial pooling and selection-bias correction — pure-stdlib Python |
-| **Auth** | GitHub OAuth (hand-rolled, no NextAuth) · shared-token worker auth (`secrets.compare_digest`) · HMAC-SHA256 signed stream URLs · revocable device tokens |
+| **Auth** | GitHub and Google OAuth (hand-rolled, no NextAuth) · scrypt passwords with attempt limits in Postgres · shared-token worker auth (`secrets.compare_digest`) · HMAC-SHA256 signed stream URLs · revocable device tokens |
 | **Infra** | Vercel · Neon · Railway (`railway.json`) · Docker multi-stage · Caddy · GitHub Actions (manual fallback) |
 | **Native** | Swift + AppKit menu-bar app |
 

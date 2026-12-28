@@ -256,11 +256,24 @@ join an empty guild through a valid invite becomes its leader.
 
 ### Auth
 
-Sign-in is **GitHub OAuth** — a club tool has no business storing other
-people's passwords, and every competitive programmer already has an account.
-An invite link survives it: the target is carried through the OAuth round trip
-in a cookie, so someone who wasn't signed in lands back on the invite rather
-than on the dashboard.
+There are three ways to sign in, and each is hidden until its settings exist:
+
+- **GitHub**: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+- **Google**: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. People are
+  recognised by Google's account ID, not their email address, which can change.
+- **Username and password**: `ENABLE_PASSWORD_SIGNIN=1`. No email address is
+  asked for, so **a forgotten password can't be reset**. Passwords are stored as
+  salted scrypt hashes in `password_logins`, and repeated attempts are limited.
+
+One account can have all three. Someone signed in adds the others under
+**Settings → Sign-in**, which also gives password users a way back in. Signing in
+a new way without connecting it first starts a new, empty account. Accounts are
+never matched by email, since that could give one person another's account, and
+two existing accounts can't be merged.
+
+Names start as the GitHub or Google name, or the username, and can be changed in
+Settings. An invite link survives every sign-in: someone who wasn't signed in
+lands back on the invite rather than on the dashboard.
 
 For local GitHub sign-in, register a development
 [GitHub OAuth App](https://github.com/settings/developers) with homepage
@@ -285,6 +298,11 @@ GitHub treats `localhost` and `127.0.0.1` as different addresses, so
 `PUBLIC_ORIGIN` must use the registered one. In `next dev` the sign-in page
 moves to `PUBLIC_ORIGIN` when it was opened at another address.
 
+For Google, create an OAuth client of type **Web application** in the
+[Google Cloud console](https://console.cloud.google.com/apis/credentials) with
+the redirect URI `http://localhost:3000/api/auth/google/callback`, and add
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to `.env.local`.
+
 Start the worker with the same local database URLs. The worker reads its
 environment separately from Next.js. GitHub still verifies your identity and
 returns to the local callback. CP Trainer creates the user and session in the
@@ -299,16 +317,12 @@ cp -R public .next/standalone/
 HOSTNAME=127.0.0.1 PORT=3000 node --env-file=.env.local .next/standalone/server.js
 ```
 
-Two more sign-ins exist for testing, and only in `next dev`. A production build
-ignores both settings:
-
-- `ENABLE_LOCAL_SIGNIN=1` shows **Continue as local user**, which needs no
-  account. The first GitHub sign-in takes over that user if it has a Codeforces
-  handle and is the only one of its kind; the button then starts a new, empty
-  user.
-- `ENABLE_PASSWORD_SIGNIN=1` adds email and password accounts, for trying the
-  app as several people. Any address works, and nothing is emailed. Passwords
-  are stored as salted scrypt hashes in `password_logins`, and there is no reset.
+One more exists for testing, and only in `next dev`. A production build ignores
+it: `ENABLE_LOCAL_SIGNIN=1` shows **Continue as local user**, which needs no
+account. The first GitHub sign-in takes over that user if it has a Codeforces
+handle and is the only one of its kind; the button then starts a new, empty user.
+To try the app as several people, use usernames and passwords. Test accounts made
+when these asked for an email still work: type the email as the username.
 
 The local button submits a form. Visiting a page or opening an invite skips that
 action, and guild membership still requires **Join guild**.

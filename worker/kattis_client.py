@@ -25,6 +25,7 @@ STATEMENT_CLEANER = nh3.Cleaner(
         "blockquote",
         "br",
         "caption",
+        "center",
         "code",
         "dd",
         "div",
@@ -62,14 +63,16 @@ STATEMENT_CLEANER = nh3.Cleaner(
     clean_content_tags={"button", "script", "style", "textarea"},
     attributes={
         "a": {"href", "title"},
-        "img": {"alt", "src", "width", "height"},
-        "td": {"colspan", "rowspan"},
-        "th": {"colspan", "rowspan", "scope"},
+        "img": {"alt", "src", "width", "height", "style"},
+        "td": {"colspan", "rowspan", "style"},
+        "th": {"colspan", "rowspan", "scope", "style"},
     },
+    # Kattis sizes figures and aligns cells inline. Every other property is dropped.
+    filter_style_properties={"width", "height", "text-align"},
     allowed_classes={
         "table": {"sample"},
         "span": {"tex2jax_process"},
-        "div": {"tex2jax_process"},
+        "div": {"tex2jax_process", "figure", "caption"},
     },
     url_schemes={"https", "http", "mailto"},
 )

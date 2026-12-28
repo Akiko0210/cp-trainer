@@ -41,6 +41,16 @@ class ParserTests(TestCase):
             problem_id_from_url("https://open.kattis.com@elsewhere.test/problems/hello")
         )
 
+    def test_figure_layout_is_kept(self):
+        text = """<h1>Grid</h1><div class="problembody"><div class="figure evil"><center>
+            <img src="/a.png" style="width:82.00%;position:fixed;background:url(//x.test)">
+            <div class="caption">Figure 1</div></center></div></div>"""
+        statement = extract_problem(text, "https://open.kattis.com/problems/grid")["statement"]
+        for kept in ('class="figure"', "<center>", "82", 'class="caption"'):
+            self.assertIn(kept, statement)
+        for dropped in ("evil", "position", "url("):
+            self.assertNotIn(dropped, statement)
+
     def test_compile(self):
         result = submission_result(
             "Submission ID: 12\n\x1b[31mCompile Error\x1b[0m: missing identifier"

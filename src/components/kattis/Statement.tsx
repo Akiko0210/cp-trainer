@@ -131,7 +131,7 @@ export const Statement = memo(function Statement({
       </a>
       <div
         ref={ref}
-        className="[&_p]:my-3 [&_pre]:overflow-auto [&_pre]:bg-page [&_pre]:p-2 [&_h2]:mt-4 [&_h2]:font-semibold [&_h3]:font-semibold [&_table]:my-3 [&_table]:w-full [&_td]:border [&_td]:border-line [&_td]:p-2 [&_td]:align-top [&_a]:underline [&_ul]:list-inside [&_ul]:list-disc [&_ol]:list-inside [&_ol]:list-decimal"
+        className="kattis-statement"
       />
     </article>
   );

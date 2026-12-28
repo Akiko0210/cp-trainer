@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ActionButton, BigClock, fmtClock } from "./arena-ui";
 import { useLiveHold } from "./GuildLive";
 import { Avatar, shortName } from "./guild-ui";
@@ -17,8 +17,7 @@ import type { Duel } from "@/lib/arena-queries";
 /*
   A bullet duel in play: the clock, the score, the problem on the table, the
   rounds already taken, and the live report underneath. Everything here is
-  read from the duel the panel refetched; the only client-side state is which
-  score just changed (so it can pop) — the server's rounds are the truth.
+  read from the duel the panel refetched — the server's rounds are the truth.
 */
 
 export default function BulletDuelView({
@@ -30,9 +29,12 @@ export default function BulletDuelView({
   onForfeit,
   onPoke,
   push,
+  score,
 }: {
   duel: Duel;
   meId: number;
+  /** The two players and their points. */
+  score: ReactNode;
   remainingMs: number;
   live: boolean;
   busy: boolean;
@@ -46,8 +48,6 @@ export default function BulletDuelView({
   useLiveHold(duel.status === "active");
 
   const iAmChallenger = duel.challenger_id === meId;
-  const mine = iAmChallenger ? duel.challenger_points : duel.opponent_points;
-  const theirs = iAmChallenger ? duel.opponent_points : duel.challenger_points;
   const rivalName = shortName({
     display_name: iAmChallenger ? duel.opponent_name : duel.challenger_name,
   });
@@ -58,11 +58,6 @@ export default function BulletDuelView({
   const items = useMemo(() => bulletFeed(duel, meId), [duel, meId]);
   const alerts = useArenaAlerts();
   useFeedAlerts(items, { push, notify: alerts.enabled, title: "Bullet duel" });
-
-  // A score pops when it changes: the number is keyed by its value, so a
-  // change remounts it and replays the animation. (It also pops once when
-  // the view first appears — the game beginning is worth a flourish.)
-  const pop = "score-pop";
 
   // "Check now" pulls the worker's next look forward; a few seconds between
   // clicks because one look is all a click can buy (the CF lock meters it).
@@ -87,25 +82,7 @@ export default function BulletDuelView({
       </div>
 
       {/* ---- the score ---- */}
-      <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-(--radius-card) border border-line bg-page p-3 text-center">
-        <div>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
-            You
-          </div>
-          <div key={`m${mine}`} className={`num font-display mt-1 text-[32px] font-semibold leading-none ${pop}`}>
-            {mine}
-          </div>
-        </div>
-        <div className="font-display text-lg text-muted">—</div>
-        <div>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
-            {rivalName}
-          </div>
-          <div key={`t${theirs}`} className={`num font-display mt-1 text-[32px] font-semibold leading-none ${pop}`}>
-            {theirs}
-          </div>
-        </div>
-      </div>
+      <div className="mt-3">{score}</div>
 
       {/* ---- the problem on the table ---- */}
       {current ? (

@@ -15,9 +15,14 @@ const ROLES = { leader: "Leader", officer: "Officer", member: "Member" } as cons
 export default function GuildList({
   guilds,
   activeId,
+  linked,
+  syncsOnLink,
 }: {
   guilds: GuildMembership[];
   activeId: number | null;
+  /** Has a Codeforces handle, which creating or joining a guild needs. */
+  linked: boolean;
+  syncsOnLink: boolean;
 }) {
   const [dialog, setDialog] = useState<"join" | "create" | null>(null);
   const [opening, setOpening] = useState<number | null>(null);
@@ -112,7 +117,14 @@ export default function GuildList({
         </ul>
       )}
 
-      {dialog && <GuildDialog kind={dialog} onClose={() => setDialog(null)} />}
+      {dialog && (
+        <GuildDialog
+          kind={dialog}
+          linked={linked}
+          syncsOnLink={syncsOnLink}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </div>
   );
 }

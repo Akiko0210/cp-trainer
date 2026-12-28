@@ -59,6 +59,28 @@ async def _sync_user_safe(user_id: int, quick: bool = False) -> dict | None:
             return None
 
 
+# How long the app waits for a guild's refresh. Its own request has 60 seconds.
+REFRESH_WAIT_S = 40
+_refreshes: dict[int, asyncio.Task] = {}
+
+
+async def _refresh_members(guild_id: int) -> bool:
+    """Join the guild's refresh, or start one. False if it failed or needs more
+    time; it goes on in the background, so asking again soon is cheap."""
+    task = _refreshes.get(guild_id)
+    if task is None:
+        task = _refreshes[guild_id] = asyncio.create_task(sync.refresh_members(guild_id))
+
+        def done(t: asyncio.Task) -> None:
+            _refreshes.pop(guild_id, None)
+            if not t.cancelled() and t.exception():
+                log.error("member refresh failed for guild %s", guild_id, exc_info=t.exception())
+
+        task.add_done_callback(done)
+    await asyncio.wait({task}, timeout=REFRESH_WAIT_S)
+    return task.done() and not task.cancelled() and task.exception() is None
+
+
 async def _scheduler() -> None:
     """Periodic passive mirror for all users (handoff §5)."""
     while True:
@@ -119,6 +141,8 @@ async def lifespan(_: FastAPI):
     arena.poke()
     yield
     for task in tasks:
+        task.cancel()
+    for task in _refreshes.values():
         task.cancel()
     arena.shutdown()
     broadcast.broadcaster.shutdown()
@@ -243,6 +267,13 @@ async def sync_endpoint(user_id: int, background: BackgroundTasks, quick: bool =
         return result
     background.add_task(_sync_user_safe, user_id, False)
     return {"started": True}
+
+
+@app.post("/guild/{guild_id}/refresh", dependencies=[Depends(require_token)])
+async def refresh_guild(guild_id: int):
+    """Bring every member's submissions up to now (sync.refresh_members). The app
+    calls this before it draws a round from Codeforces."""
+    return {"done": await _refresh_members(guild_id)}
 
 
 @app.post("/arena/poke", dependencies=[Depends(require_token)])

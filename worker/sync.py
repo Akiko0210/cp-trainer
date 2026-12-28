@@ -15,16 +15,26 @@ than MASTERY_REFRESH_HOURS). Most scheduler passes find nothing, and the
 refit was the bulk of each pass's database write load.
 """
 
+import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 
 import psycopg
 
 import cf_api
+import db
 import mastery
 from seed_cf import tag_topic_ids
 
 log = logging.getLogger("sync")
+
+# (user, handle) -> the time up to which nothing of theirs is missing from the
+# mirror, by Codeforces' clock. Only complete walks count. Lost on a restart,
+# at the cost of asking about everyone once. See refresh_members.
+_complete_to: dict[tuple[int, str], float] = {}
+# How far this machine's clock may run ahead of Codeforces'.
+CLOCK_SLACK_S = 60
 
 PAGE_SIZE = 2000
 
@@ -350,6 +360,7 @@ async def _run(
 
     topic_ids = tag_topic_ids(conn)
 
+    asked_at = time.time()
     new_count = 0
     max_seen = last_synced
     complete = False
@@ -383,6 +394,8 @@ async def _run(
             if complete and max_seen > last_synced:
                 _persist_cursor(cur, user_id, max_seen)
         conn.commit()
+        if complete:
+            _complete_to[(user_id, handle.lower())] = asked_at - CLOCK_SLACK_S
 
         if complete or quick:
             # quick=true deliberately reads only the newest page, so it leaves
@@ -456,3 +469,89 @@ def reconcile_attempts(conn, user_id: int) -> None:
             (user_id,),
         )
     conn.commit()
+
+
+async def refresh_members(guild_id: int) -> None:
+    """Bring every linked member's submissions up to now, before problems are
+    drawn that none of them may have tried.
+
+    One question covers most guilds: the last 1,000 submissions on the whole
+    site. It reaches back about 20 minutes, so it is enough for anyone whose
+    mirror was complete more recently than that. Everybody else is asked about
+    directly, one request each. Like the arena, this never touches sync_state.
+    """
+    members = await asyncio.to_thread(_linked_members, guild_id)
+    began = time.time()
+
+    def complete_to(m) -> float:
+        # No cursor: never fully mirrored, or purged since by an unlink.
+        return _complete_to.get((m["id"], m["cf_handle"].lower()), 0) if m["cursor"] else 0
+
+    direct = members
+    if any(complete_to(m) > began - 3600 for m in members):
+        recent = await cf_api.call("problemset.recentStatus", count=1000)
+        oldest = min((s["creationTimeSeconds"] for s in recent), default=float("inf"))
+        listed = [m for m in members if complete_to(m) >= oldest]
+        direct = [m for m in members if complete_to(m) < oldest]
+        found: dict[int, list[dict]] = {m["id"]: [] for m in listed}
+        by_handle = {m["cf_handle"].lower(): m["id"] for m in listed}
+        for s in recent:
+            # Two members can share one submission: a Codeforces team.
+            for author in (s.get("author") or {}).get("members", []):
+                uid = by_handle.get(author.get("handle", "").lower())
+                if uid is not None:
+                    found[uid].append(s)
+        await asyncio.to_thread(_write_found, [(m, found[m["id"]]) for m in listed if found[m["id"]]])
+        for m in listed:
+            _complete_to[(m["id"], m["cf_handle"].lower())] = began - CLOCK_SLACK_S
+
+    for m in direct:
+        try:
+            await _catch_up(m)
+        except cf_api.CFError as e:
+            # A renamed account. Asking again won't change it, and one member
+            # must not stop the whole guild from having rounds.
+            if "not found" not in str(e).lower():
+                raise
+            log.warning("can't refresh %s: %s", m["cf_handle"], e)
+
+
+async def _catch_up(m: dict) -> None:
+    """Everything newer than the member's cursor, or all of it without one."""
+    asked_at = time.time()
+    start, count = 1, 200 if m["cursor"] else PAGE_SIZE
+    while True:
+        subs = await cf_api.call(
+            "user.status", handle=m["cf_handle"], **{"from": start, "count": count}
+        )
+        if subs:
+            await asyncio.to_thread(_write_found, [(m, subs)])
+        if len(subs) < count or (m["cursor"] and subs[-1]["id"] <= m["cursor"]):
+            break
+        start += count
+    _complete_to[(m["id"], m["cf_handle"].lower())] = asked_at - CLOCK_SLACK_S
+
+
+def _linked_members(guild_id: int) -> list[dict]:
+    with db.connect() as conn:
+        return conn.execute(
+            """
+            select u.id, u.cf_handle, s.last_synced_submission_id as cursor
+              from guild_memberships g join users u on u.id = g.user_id
+              left join sync_state s on s.user_id = u.id and s.source = 'cf_api'
+             where g.guild_id = %s and u.cf_handle is not null order by u.id
+            """,
+            (guild_id,),
+        ).fetchall()
+
+
+def _write_found(found: list[tuple[dict, list[dict]]]) -> None:
+    if not found:
+        return
+    with db.connect() as conn:
+        topic_ids = tag_topic_ids(conn)
+        with conn.cursor() as cur:
+            for m, subs in found:
+                if _still_bound(cur, m["id"], m["cf_handle"]):
+                    write_page(cur, m["id"], subs, topic_ids)
+        conn.commit()

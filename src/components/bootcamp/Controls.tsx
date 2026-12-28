@@ -102,6 +102,8 @@ export function Schedule({
   }, [endpoint]);
   const [mode, setMode] = useState<Round["mode"]>("sprint");
   const [archive, setArchive] = useState(false);
+  const [range, setRange] = useState({ low: "", high: "" });
+  const [publishing, setPublishing] = useState(false);
   const [start] = useState(() => {
     const d = new Date(Date.now() + 3600000);
     return new Date(+d - d.getTimezoneOffset() * 60000)
@@ -114,6 +116,7 @@ export function Schedule({
       onSubmit={(e) => {
         e.preventDefault();
         const form = new FormData(e.currentTarget);
+        setPublishing(true);
         void run("schedule", {
           name: form.get("name"),
           mode,
@@ -125,7 +128,7 @@ export function Schedule({
           set: form.get("set"),
           topics: form.getAll("topic"),
           repeat: form.has("repeat"),
-        });
+        }).finally(() => setPublishing(false));
       }}
     >
       <div className="flex items-center justify-between">
@@ -230,36 +233,44 @@ export function Schedule({
           )}
         </div>
       )}
-      {mode === "sprint" && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <label>
-            Problems
-            <input
-              required
-              type="number"
-              name="count"
-              min={1}
-              max={100}
-              defaultValue={8}
-              className={field}
-            />
-          </label>
-          <label>
-            Minutes
-            <input
-              required
-              type="number"
-              name="minutes"
-              min={1}
-              max={1440}
-              defaultValue={60}
-              className={field}
-            />
-          </label>
+      {(mode === "sprint" || !archive) && (
+        <div
+          className={
+            "grid grid-cols-2 gap-3" + (mode === "sprint" ? " sm:grid-cols-4" : "")
+          }
+        >
+          {mode === "sprint" && (
+            <>
+              <label>
+                Problems
+                <input
+                  required
+                  type="number"
+                  name="count"
+                  min={1}
+                  max={100}
+                  defaultValue={8}
+                  className={field}
+                />
+              </label>
+              <label>
+                Minutes
+                <input
+                  required
+                  type="number"
+                  name="minutes"
+                  min={1}
+                  max={1440}
+                  defaultValue={60}
+                  className={field}
+                />
+              </label>
+            </>
+          )}
           {!archive &&
             (["low", "high"] as const).map((name) => (
               <label key={name}>
-                {name === "low" ? "Lowest rating" : "Highest rating"}
+                {name === "low" ? "Lowest difficulty" : "Highest difficulty"}
                 <input
                   type="number"
                   name={name}
@@ -267,6 +278,10 @@ export function Schedule({
                   max={3500}
                   step={100}
                   placeholder="Any"
+                  value={range[name]}
+                  // Both or neither.
+                  required={!!(range.low || range.high)}
+                  onChange={(e) => setRange({ ...range, [name]: e.target.value })}
                   className={field}
                 />
               </label>
@@ -276,9 +291,13 @@ export function Schedule({
       <p className="text-xs text-muted">
         {archive
           ? "Kattis uses the archive order. Each player needs a personal connection to submit."
-          : "The draw skips problems already solved in the guild’s mirrored history."}
+          : `Problems get harder in even steps from the lowest to the highest difficulty${
+              mode === "marathon" ? ", in each topic" : ""
+            }. Leave both blank for a random mix. Anything a guild member has already submitted to is skipped.`}
       </p>
-      <button className={action}>Publish round</button>
+      <button className={action} disabled={publishing}>
+        {!publishing ? "Publish round" : archive ? "Publishing…" : "Checking everyone’s submissions…"}
+      </button>
     </form>
   );
 }

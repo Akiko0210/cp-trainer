@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { GUILD_KINDS } from "@/lib/guild-kind";
+import LinkHandle from "../settings/LinkHandle";
 
 const FIELD =
   "w-full rounded-xl border border-line bg-page px-3 py-2.5 text-sm placeholder:text-muted/60";
@@ -14,13 +15,18 @@ const COPY = {
 /*
   The join and create forms. A native modal <dialog>, so Escape, the focus trap
   and returning focus to the button that opened it are the browser's job.
-  Mounted only while open: closing it discards what was typed.
+  Mounted only while open: closing it discards what was typed. Without a
+  Codeforces handle it asks for that first, and linking brings up the form.
 */
 export default function GuildDialog({
   kind,
+  linked,
+  syncsOnLink,
   onClose,
 }: {
   kind: "join" | "create";
+  linked: boolean;
+  syncsOnLink: boolean;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -33,7 +39,7 @@ export default function GuildDialog({
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) dialog.showModal();
     firstField.current?.focus();
-  }, []);
+  }, [linked]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,6 +77,26 @@ export default function GuildDialog({
       }}
       className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-(--radius-card) border border-line bg-card p-0 text-ink shadow-xl backdrop:bg-black/60"
     >
+      {!linked ? (
+        <div className="p-6">
+          <h2 id="guild-dialog-title" className="font-display text-lg font-semibold">
+            {copy.title}
+          </h2>
+          <p className="mb-4 mt-2 text-sm text-muted">
+            First, link your Codeforces handle. Guilds use it to count your solves.
+          </p>
+          <LinkHandle syncsOnLink={syncsOnLink} />
+          <div className="mt-4 flex justify-end">
+            <button
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+              className="rounded-xl border border-line px-4 py-2.5 text-sm font-medium hover:bg-card-2"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
       <form method="post" onSubmit={(event) => void submit(event)} className="flex flex-col gap-4 p-6">
         <h2 id="guild-dialog-title" className="font-display text-lg font-semibold">
           {copy.title}
@@ -153,6 +179,7 @@ export default function GuildDialog({
           </button>
         </div>
       </form>
+      )}
     </dialog>
   );
 }

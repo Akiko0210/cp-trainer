@@ -243,6 +243,24 @@ describe("the lineup", () => {
     assert.equal((await scoresOf(id))[0].solves, 2);
   });
 
+  test("nobody enters without a Codeforces handle, on either judge", async () => {
+    const { c, id } = await live();
+    const people = [await c.member(), await c.member({ handle: null })];
+    await c.team("Half linked", people);
+    const can = async (who) => (await one(
+      "select camp_eligible($1,$2,now()) yes", [id, who])).yes;
+    for (const judge of ["cf", "kattis"]) {
+      await q("update camp_rounds set judge=$2 where id=$1", [id, judge]);
+      assert.deepEqual([await can(people[0]), await can(people[1])], [true, false], judge);
+      assert.match((await status(c, id, people[1])).note, /Link your Codeforces handle/);
+    }
+    await q("select camp_enter($1,$2,now())", [id, people[0]]);
+    const seated = await q("select user_id from camp_players where round_id=$1", [id]);
+    assert.deepEqual(seated.map((p) => p.user_id), [people[0]], "nor through a teammate");
+    await q("update users set cf_handle=$2 where id=$1", [people[1], uniq("new_")]);
+    assert.equal(await can(people[1]), true);
+  });
+
   test("a registered entry from before this change is hidden until it submits", async () => {
     const { c, id, set } = await live();
     const team = await c.team("Registered");

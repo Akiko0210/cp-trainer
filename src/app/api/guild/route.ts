@@ -41,7 +41,9 @@ export async function POST(req: Request) {
 
   if (typeof body.code === "string" && body.code.trim()) {
     const result = await joinByCode(user.id, body.code);
-    return "error" in result ? NextResponse.json(result, { status: 404 }) : selectGuild(result);
+    return "error" in result
+      ? NextResponse.json(result, { status: result.unlinked ? 409 : 404 })
+      : selectGuild(result);
   }
 
   const name = typeof body.name === "string" ? body.name.trim() : "";

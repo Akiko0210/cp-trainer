@@ -150,7 +150,15 @@ def event(conn, rid, uid, slug):
         (rid, uid, slug),
     ).fetchone()
     if not row:
-        raise HTTPException(403, "You cannot submit this problem for this round.")
+        linked = conn.execute(
+            "select from users where id=%s and cf_handle is not null", (uid,)
+        ).fetchone()
+        raise HTTPException(
+            403,
+            "You cannot submit this problem for this round."
+            if linked is not None
+            else "Link your Codeforces handle in Settings to enter this round.",
+        )
     return row
 
 

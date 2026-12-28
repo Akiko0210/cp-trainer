@@ -112,7 +112,9 @@ DEPLOY.md has the diagnosis and the verified Railway runbook.
 ## Guilds
 
 Create a **Club** or an **ICPC Bootcamp**, then share its eight-character invite
-code or invite link. Membership and role belong to the pair of guild and user.
+code or invite link. Creating or joining either kind needs a linked Codeforces
+handle. Someone without one is asked for it on the spot, and the invite carries on
+afterwards. Membership and role belong to the pair of guild and user.
 A member can join multiple guilds, and reusing an invite opens the existing
 membership. Clubs open on standings. Bootcamps open on team practice.
 The club activity links are hidden in Bootcamp. To leave an active Bootcamp,
@@ -141,9 +143,21 @@ The header, dashboard and live stream follow the current selection:
    submission, accepted or not. Individual rounds work the same way for any
    member. The clock is the round's, so a late start doesn't reset penalties.
    In a sprint the captain still registers before the start. You choose its number
-   of problems, its length and, for a Codeforces draw, a difficulty range. A range
-   with too few fresh problems is refused.
-   For Codeforces, link your handle and submit there. For Kattis, open a problem
+   of problems and its length.
+
+   Any round drawn from Codeforces can have a **difficulty range**. Problems climb in
+   even steps from the lowest difficulty to the highest, rounded to the hundreds
+   Codeforces rates in: five problems over 800–1600 are 800, 1000, 1200, 1400 and
+   1600, and four are 800, 1100, 1300 and 1600. In a marathon each topic has its own
+   climb, and weekly repeats keep the range. Leave both ends blank for a random mix.
+
+   Publishing first brings every member's Codeforces submissions up to date, so it can
+   take a few seconds. In a large guild it may ask you to try again in a minute. If a
+   topic or difficulty has too few problems left, the message names it and nothing is
+   created.
+
+   Entering any round, Kattis ones included, needs a linked Codeforces handle.
+   For Codeforces, submit there. For Kattis, open a problem
    from the round and submit in that editor. Only round-bound jobs score.
 
    A team can grow during a marathon or 5-hour round. Each player counts from the
@@ -209,7 +223,11 @@ Use the judge submission time for CF and the database queue receipt for Kattis.
 Later solves within seven days count as practice only.
 
 Draws use the local rated Codeforces catalog, skip interactive problems and
-known guild solves, and prefer previously unused problems. Marathon topics
+anything a guild member has submitted to, solved or not, and prefer previously
+unused problems. The worker checks the members first (`refresh_members` in
+`worker/sync.py`): one look at the site's last 1,000 submissions covers everyone
+synced recently, and the rest are asked about one by one. Without a worker the draw
+goes by the last sync. Marathon topics
 default to DP, graphs and math. With weekly repeat enabled, the worker draws
 the next set when the current week begins. Register again for the new week.
 Cancel the upcoming week to stop the series. Codeforces results depend on

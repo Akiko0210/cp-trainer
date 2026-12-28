@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { pool, q } from "./db";
 import { guildIdFrom } from "./guild-queries";
 import { workerConfigured } from "./env";
+import { workerPost } from "./worker";
 
 export type Member = {
   id: number;
@@ -198,12 +199,8 @@ function idOf(value: unknown) {
   return id;
 }
 type Command = Record<string, unknown>;
-async function schedule(
-  db: PoolClient,
-  guild: number,
-  user: number,
-  body: Command,
-) {
+/** What an organizer asked for, checked before anything slow or stored happens. */
+function planRound(body: Command) {
   const mode = body.mode;
   check(
     mode === "solo" ||
@@ -242,16 +239,49 @@ async function schedule(
   );
   // Archive problems have no Codeforces rating to choose from.
   const [low, high] = [body.low, body.high].map((v) =>
-    !sprint || set || v == null || v === "" ? null : Number(v),
+    set || v == null || v === "" ? null : Number(v),
   );
   check(
-    [low, high].every((n) => n === null || (Number.isInteger(n) && n >= 800 && n <= 3500)),
-    "Choose a difficulty between 800 and 3500.",
+    [low, high].every((n) => n === null || (n >= 800 && n <= 3500 && n % 100 === 0)),
+    "Choose a difficulty between 800 and 3500, in steps of 100.",
+  );
+  check(
+    (low === null) === (high === null),
+    "Enter both a lowest and a highest difficulty, or leave both blank.",
   );
   check(
     low === null || high === null || low <= high,
     "The lowest difficulty can’t be above the highest.",
   );
+  return {
+    name: nameOf(body.name),
+    repeat: mode === "marathon" && body.repeat === true,
+    mode, start, topics, set, sprint, count, minutes, low, high,
+  };
+}
+
+/**
+ * The draw skips what a member has submitted to, and the mirror can be half an
+ * hour old. Without a worker there is nothing to ask, so the mirror has to do.
+ */
+async function refreshMembers(guild: number) {
+  if (!workerConfigured()) return;
+  const { done } = await workerPost<{ done: boolean }>(
+    `/guild/${guild}/refresh`,
+  ).catch(() => ({ done: false }));
+  check(
+    done,
+    "Couldn’t finish checking everyone’s Codeforces submissions, so no round was created. Try again in a minute.",
+  );
+}
+
+async function schedule(
+  db: PoolClient,
+  guild: number,
+  user: number,
+  plan: ReturnType<typeof planRound>,
+) {
+  const { mode, set, sprint, count, topics } = plan;
   const {
     rows: [r],
   } = await db.query(
@@ -259,16 +289,16 @@ async function schedule(
     values($1,$2,$3,$4,$5::timestamptz,$5::timestamptz+$6*interval '1 minute',$7,$8,$9,$10,$11) returning id`,
     [
       guild,
-      nameOf(body.name),
+      plan.name,
       mode,
       set ? "kattis" : "cf",
-      start,
-      minutes,
+      plan.start,
+      plan.minutes,
       topics,
-      mode === "marathon" && body.repeat === true,
+      plan.repeat,
       user,
-      low,
-      high,
+      plan.low,
+      plan.high,
     ],
   );
   if (set) {
@@ -309,7 +339,7 @@ async function register(
   );
   check(players.length, "Join or create a team to compete.");
   check(
-    round.judge !== "cf" || players.every((p) => p.cf_handle),
+    players.every((p) => p.cf_handle),
     "Each entrant needs a linked Codeforces handle.",
   );
   const {
@@ -336,6 +366,7 @@ async function change(
   guild: number,
   user: number,
   body: Command,
+  plan?: ReturnType<typeof planRound>,
 ) {
   // All roster writes (including guild departure) lock the same guild first.
   await db.query("select id from guilds where id=$1 for update", [guild]);
@@ -486,7 +517,7 @@ async function change(
     }
     case "schedule":
       check(admin, "Only organizers can schedule events.");
-      return schedule(db, guild, user, body);
+      return schedule(db, guild, user, plan!);
     case "register":
     case "unregister":
     case "cancel": {
@@ -525,10 +556,21 @@ async function change(
 }
 
 export async function updateCamp(guild: number, user: number, body: Command) {
+  // Before the transaction, which holds the guild's lock: this can take a while.
+  let plan: ReturnType<typeof planRound> | undefined;
+  if (body.action === "schedule") {
+    const [organizer] = await q(
+      "select from guild_memberships where guild_id=$1 and user_id=$2 and role in ('leader','officer')",
+      [guild, user],
+    );
+    check(organizer, "Only organizers can schedule events.");
+    plan = planRound(body);
+    if (!plan.set) await refreshMembers(guild);
+  }
   const db = await pool.connect();
   try {
     await db.query("begin");
-    const selected = await change(db, guild, user, body);
+    const selected = await change(db, guild, user, body, plan);
     await db.query(
       "select pg_notify('standings',json_build_object('type','camp','guild_id',$1::bigint)::text)",
       [guild],
@@ -543,7 +585,7 @@ export async function updateCamp(guild: number, user: number, body: Command) {
       throw new CampError("That name, invitation or entry already exists.");
     if (code === "P0001")
       throw new CampError(
-        "Too few fresh problems. Seed the Codeforces catalog, or change the topics, difficulty or number of problems.",
+        `${(error as Error).message} Change the topics, difficulty or number of problems.`,
       );
     throw error;
   } finally {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { camp, inHours, one, pool, problems, problemsOf, q, startAgo, submit, uniq } from "../support/camp.mjs";
+import { camp, inHours, one, pool, problems, problemsOf, q, rated, startAgo, submit, uniq } from "../support/camp.mjs";
 
 after(() => pool.end());
 before(() => problems(60, ["rounds pool"]));
@@ -41,10 +41,15 @@ describe("scheduling", () => {
       ["sprint", { minutes: 0 }, /1–1440/],
       ["sprint", { minutes: 1441 }, /1–1440/],
       ["sprint", { minutes: 1.5 }, /1–1440/],
-      ["sprint", { low: 700 }, /800 and 3500/],
-      ["sprint", { high: 3600 }, /800 and 3500/],
-      ["sprint", { low: "hard" }, /800 and 3500/],
-      ["sprint", { low: 1600, high: 1200 }, /above the highest/],
+      ...["sprint", "solo", "icpc", "marathon"].flatMap((mode) => [
+        [mode, { topics, low: 700, high: 900 }, /800 and 3500/],
+        [mode, { topics, low: 900, high: 3600 }, /800 and 3500/],
+        [mode, { topics, low: 850, high: 900 }, /steps of 100/],
+        [mode, { topics, low: "hard", high: 900 }, /800 and 3500/],
+        [mode, { topics, low: 1600, high: 1200 }, /above the highest/],
+        [mode, { topics, low: 1600, high: "" }, /both a lowest and a highest/],
+        [mode, { topics, high: 1600 }, /both a lowest and a highest/],
+      ]),
       ["marathon", { topics: undefined }, /three different/],
       ["marathon", { topics: topics.slice(1) }, /three different/],
       ["marathon", { topics: [topics[0], topics[0], topics[1]] }, /three different/],
@@ -54,31 +59,13 @@ describe("scheduling", () => {
     assert.deepEqual((await c.view(c.leader)).rounds, []);
   });
 
-  test("a sprint uses its own number of problems, length and difficulty", async () => {
+  test("a sprint uses its own number of problems and length", async () => {
     const c = await camp();
-    await problems(12, [uniq("hard")], { rating: 3400 }); // rated 3401–3412
-    const ratings = async (id) => (await q(
-      "select rating from camp_problems join problem_catalog p on p.id=problem_id where round_id=$1", [id],
-    )).map((r) => r.rating);
-
-    const id = await c.round("sprint", { count: 5, minutes: 90, low: "3401", high: "3410" });
+    const id = await c.round("sprint", { count: 5, minutes: 90 });
     assert.equal(Number((await roundRow(id)).hours), 1.5);
-    const drawn = await ratings(id);
-    assert.equal(drawn.length, 5);
-    assert.ok(drawn.every((r) => r >= 3401 && r <= 3410), String(drawn));
-    const shown = (await c.view(c.leader)).rounds.find((r) => r.id === id);
-    assert.deepEqual([shown.low, shown.high, shown.count], [3401, 3410, 5]);
-
-    assert.ok((await ratings(await c.round("sprint", { count: 3, low: 3401, high: "" }))).every((r) => r >= 3401));
-    assert.ok((await ratings(await c.round("sprint", { count: 30, low: "", high: 1060 }))).every((r) => r <= 1060));
-    assert.equal((await ratings(await c.round("sprint", { count: 1, minutes: 1440 }))).length, 1);
-    await assert.rejects(c.round("sprint", { count: 13, low: 3401, high: 3412 }), /Too few fresh problems/);
-  });
-
-  test("the sprint settings do not change the other formats", async () => {
-    const c = await camp();
-    const r = await roundRow(await c.round("icpc", { minutes: 20, low: 3500, high: 900 }));
-    assert.deepEqual([Number(r.hours), r.min_rating, r.max_rating], [5, null, null]);
+    assert.equal((await problemsOf(id)).length, 5);
+    assert.equal((await problemsOf(await c.round("sprint", { count: 1, minutes: 1440 }))).length, 1);
+    assert.equal(Number((await roundRow(await c.round("icpc", { minutes: 20 }))).hours), 5, "sprints only");
   });
 
   test("only marathons repeat weekly", async () => {
@@ -110,18 +97,19 @@ describe("scheduling", () => {
     assert.equal(new Set(drawn).size, 60);
   });
 
-  test("skips problems that are solved by a member, interactive or retired", async () => {
+  test("skips problems that a member has tried, solved or not, interactive or retired", async () => {
     const c = await camp();
-    const { topics, ids } = await lanes(21);
+    const { topics, ids } = await lanes(23);
     const [t] = topics;
-    const solved = ids[t][0];
-    await q(
-      `insert into submissions(user_id,problem_id,submitted_at,verdict,external_submission_id)
-       values($1,$2,now()-interval '1 year','OK',$3)`,
-      [await c.member(), solved, Date.now()],
-    );
+    const tried = ids[t].slice(0, 3);
+    for (const [i, verdict] of ["OK", "WRONG_ANSWER", null].entries())
+      await q(
+        `insert into submissions(user_id,problem_id,submitted_at,verdict,external_submission_id)
+         values($1,$2,now()-interval '1 year',$3,$4)`,
+        [await c.member(), tried[i], verdict, Date.now() + i],
+      );
     const excluded = [
-      solved,
+      ...tried,
       ...(await problems(3, [t, "interactive"], { rating: 800 })),
       ...(await problems(3, [t], { rating: 800, active: false })),
     ];
@@ -141,7 +129,7 @@ describe("scheduling", () => {
   test("too few problems cancels the whole request", async () => {
     const c = await camp();
     const { topics } = await lanes(19);
-    await assert.rejects(c.round("marathon", { topics }), /Too few fresh problems/);
+    await assert.rejects(c.round("marathon", { topics }), new RegExp(`${topics[0].slice(1)} has too few problems that nobody`));
     assert.deepEqual((await c.view(c.leader)).rounds, []);
   });
 
@@ -223,13 +211,15 @@ describe("sprint registration", () => {
     assert.equal(scores.filter((s) => s.mine).length, 1);
   });
 
-  test("Codeforces rounds need every handle, Kattis rounds do not", async () => {
+  test("every entrant needs a Codeforces handle, in Kattis rounds too", async () => {
     const c = await camp();
     const people = [await c.member(), await c.member(), await c.member({ handle: null })];
     await c.team("Unlinked", people);
     const id = await c.round("sprint");
     await assert.rejects(c.act(people[0], "register", { id }), /linked Codeforces handle/);
     await q("update camp_rounds set judge='kattis' where id=$1", [id]);
+    await assert.rejects(c.act(people[0], "register", { id }), /linked Codeforces handle/);
+    await q("update users set cf_handle=$2 where id=$1", [people[2], uniq("new_")]);
     await c.act(people[0], "register", { id });
   });
 
@@ -305,6 +295,127 @@ describe("assignments", () => {
   });
 });
 
+describe("a difficulty range", () => {
+  const ratingsOf = async (round) => (await q(
+    `select rating,topic from camp_problems join problem_catalog p on p.id=problem_id
+      where round_id=$1 order by pos`, [round],
+  ));
+  const every = Array.from({ length: 28 }, (_, i) => 800 + i * 100);
+  // These tests share the mixed pool, so give it plenty at every rating.
+  before(() => rated(["range pool"], Array(6).fill(every).flat()));
+
+  for (const [low, high, count, wanted] of [
+    [800, 1600, 5, [800, 1000, 1200, 1400, 1600]],
+    [800, 1600, 4, [800, 1100, 1300, 1600]],
+    [800, 1600, 6, [800, 1000, 1100, 1300, 1400, 1600]],
+    [800, 1500, 5, [800, 1000, 1200, 1300, 1500]],
+    [1200, 1200, 3, [1200, 1200, 1200]],
+    [900, 1000, 4, [900, 900, 1000, 1000]],
+    [900, 2000, 1, [900]],
+  ])
+    test(`${count} problems over ${low}–${high} climb ${wanted.join(", ")}`, async () => {
+      const c = await camp();
+      const id = await c.round("sprint", { count, low: String(low), high: String(high) });
+      assert.deepEqual((await ratingsOf(id)).map((r) => r.rating), wanted);
+      const shown = (await c.view(c.leader)).rounds.find((r) => r.id === id);
+      assert.deepEqual([shown.low, shown.high], [low, high]);
+    });
+
+  for (const mode of ["icpc", "solo"])
+    test(`${mode} rounds climb too`, async () => {
+      const c = await camp();
+      assert.deepEqual(
+        (await ratingsOf(await c.round(mode, { count: 8, low: 800, high: 1500 }))).map((r) => r.rating),
+        [800, 900, 1000, 1100, 1200, 1300, 1400, 1500],
+      );
+    });
+
+  test("a marathon climbs once in each topic, and next week's does the same", async () => {
+    const c = await camp();
+    const topics = [uniq("a"), uniq("b"), uniq("c")];
+    const nine = every.slice(0, 9);
+    for (const t of topics) await rated([t], Array(6).fill(nine).flat());
+    const id = await c.round("marathon", { topics, low: 800, high: 1600, repeat: true });
+    const climbs = async (round) => {
+      const rows = await ratingsOf(round);
+      return topics.map((t, i) => {
+        const lane = rows.slice(i * 20, i * 20 + 20);
+        assert.ok(lane.every((r) => r.topic === t));
+        return lane.map((r) => r.rating);
+      });
+    };
+    const [first, ...others] = await climbs(id);
+    assert.deepEqual([first[0], first[19], new Set(first).size], [800, 1600, 9]);
+    assert.deepEqual(first, [...first].sort((a, b) => a - b));
+    for (const r of nine) assert.ok([2, 3].includes(first.filter((x) => x === r).length), String(first));
+    for (const lane of others) assert.deepEqual(lane, first);
+
+    await startAgo(id, 60);
+    await q("select camp_schedule_next($1)", [c.guild]);
+    const next = await one("select id,min_rating,max_rating from camp_rounds where previous=$1", [id]);
+    assert.deepEqual([next.min_rating, next.max_rating], [800, 1600]);
+    assert.deepEqual(await climbs(next.id), [first, first, first]);
+    assert.equal(new Set([...(await problemsOf(id)), ...(await problemsOf(next.id))]).size, 120);
+  });
+
+  test("says which topic and difficulty ran out, and creates nothing", async () => {
+    const c = await camp();
+    const topics = [uniq("a"), uniq("b"), uniq("c")];
+    const climb = every.slice(0, 20);
+    await rated([topics[0]], climb);
+    const [tried] = await rated([topics[1]], climb);
+    await rated([topics[2]], climb);
+    await submit((await one("select id from camp_rounds order by id limit 1")).id, await c.member(), tried, 0, "WRONG_ANSWER");
+    await assert.rejects(
+      c.round("marathon", { topics, low: 800, high: 2700 }),
+      new RegExp(`${topics[1].slice(1)} has too few problems rated 800 that nobody in the guild has tried`),
+    );
+    assert.deepEqual((await c.view(c.leader)).rounds, []);
+  });
+
+  test("an archive round ignores it", async () => {
+    // Covered with a real set above; a half-filled range must not block it either.
+    const c = await camp();
+    await assert.rejects(c.round("icpc", { set: 2 ** 40, low: 900 }), /not have enough/);
+  });
+});
+
+describe("the check before a draw", () => {
+  const worker = async (reply, run) => {
+    const calls = [];
+    const [realFetch, env] = [globalThis.fetch, { ...process.env }];
+    process.env.WORKER_URL = "http://worker.test";
+    process.env.WORKER_TOKEN = "t";
+    globalThis.fetch = async (url) => (calls.push(new URL(url).pathname), reply());
+    try { await run(calls); } finally {
+      globalThis.fetch = realFetch;
+      for (const k of ["WORKER_URL", "WORKER_TOKEN"]) if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k];
+    }
+  };
+  const answer = (done) => () => Response.json({ done });
+
+  test("asks the worker about every member, once the request makes sense", async () => {
+    const c = await camp();
+    const member = await c.member();
+    await worker(answer(true), async (calls) => {
+      await assert.rejects(c.round("solo", { count: 3 }), /7–10/);
+      await assert.rejects(
+        c.act(member, "schedule", { mode: "solo", name: "Mine", start: inHours(1), count: 8 }), /organizers/);
+      await assert.rejects(c.round("icpc", { set: 2 ** 40 }), /not have enough/);
+      assert.deepEqual(calls, [], "not for a bad request, a member, or an archive set");
+      await c.round("solo");
+      assert.deepEqual(calls, [`/guild/${c.guild}/refresh`]);
+    });
+  });
+
+  test("creates nothing when the check fails or is unfinished", async () => {
+    const c = await camp();
+    for (const reply of [answer(false), () => new Response("", { status: 500 }), () => { throw new Error("offline"); }])
+      await worker(reply, () => assert.rejects(c.round("solo"), /Try again in a minute/));
+    assert.deepEqual((await c.view(c.leader)).rounds, []);
+  });
+});
+
 describe("weekly marathons", () => {
   const next = (guild) => q("select camp_schedule_next($1)", [guild]);
   const successors = (id) => q("select *,starts from camp_rounds where previous=$1", [id]);
@@ -353,7 +464,7 @@ describe("weekly marathons", () => {
     await startAgo(id, 60);
     const member = await c.member();
     for (const p of (await problemsOf(id)).slice(0, 1)) await submit(id, member, p, 5);
-    await assert.rejects(next(c.guild), /Insufficient fresh problems/);
+    await assert.rejects(next(c.guild), /has too few problems/);
     assert.equal((await successors(id)).length, 0);
   });
 });

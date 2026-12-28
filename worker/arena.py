@@ -91,7 +91,11 @@ VERDICT_TRIES = 20
 # A dormant loop re-evaluates at least this often, in case a poke was lost
 # (the worker was restarting while a battle was being created).
 MAX_PARK_S = 6 * 3600
+# After a weekly draw fails (Codeforces is down, the topic ran dry).
+WEEKLY_RETRY_S = 3600
 _task: asyncio.Task | None = None
+# guild -> its weekly draw in progress, or waiting to be tried again.
+_weekly: dict[int, asyncio.Task] = {}
 # Set by poke(); the loop waits on it — dormant until the next clock event,
 # live between looks — so a queue click or a "check now" is acted on now.
 _wake = asyncio.Event()
@@ -119,6 +123,8 @@ class Roster:
     racing: bool = False
     next_wake: datetime | None = None
     players: list[Player] = field(default_factory=list)
+    # Guilds whose weekly marathon has started and has no next round yet.
+    weekly: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -156,6 +162,8 @@ def shutdown() -> None:
     if _task is not None:
         _task.cancel()
         _task = None
+    for task in _weekly.values():
+        task.cancel()
 
 
 async def _loop() -> None:
@@ -171,6 +179,7 @@ async def _loop() -> None:
                 _wake.clear()
                 roster = await asyncio.to_thread(_load, _viewers())
                 loaded = time.monotonic()
+                _start_weekly(roster.weekly)
             if not roster.live:
                 if roster.next_wake is None and not _wake.is_set():
                     log.info("arena idle — loop parked, database may sleep")
@@ -200,6 +209,35 @@ async def _loop() -> None:
             await _wait(retry)
             retry = min(retry * 2, MAX_RETRY_S)
             roster = None
+
+
+def _start_weekly(guilds: list[int]) -> None:
+    for gid in guilds:
+        if gid not in _weekly:
+            _weekly[gid] = asyncio.create_task(_draw_weekly(gid))
+
+
+async def _draw_weekly(gid: int) -> None:
+    """Publish next week's marathon. On its own, because checking every member
+    first can take a minute and a race in progress shouldn't wait for it."""
+    try:
+        await sync.refresh_members(gid)
+        await asyncio.to_thread(_schedule_next, gid)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("Weekly draw failed for guild %s", gid)
+        await asyncio.sleep(WEEKLY_RETRY_S)
+    finally:
+        _weekly.pop(gid, None)
+    # Its start is a new moment to wake up for. After a failure, try again.
+    poke()
+
+
+def _schedule_next(gid: int) -> None:
+    with db.connect() as conn:
+        conn.execute("select camp_schedule_next(%s)", (gid,))
+        conn.commit()
 
 
 def _viewers() -> set[int]:
@@ -365,12 +403,7 @@ def _refresh(conn, viewers: set[int]) -> Roster:
             and not cancelled and starts<=now()
             and not exists(select from camp_rounds n where n.previous=r.id)
         """)
-        for guild in cur.fetchall():
-            try:
-                with conn.transaction():
-                    cur.execute("select camp_schedule_next(%s)", (guild["guild_id"],))
-            except Exception:
-                log.exception("Weekly draw failed for guild %s", guild["guild_id"])
+        weekly = [row["guild_id"] for row in cur.fetchall()]
     conn.commit()
     _sweep(conn)
     # After the sweep: a battle that just went active has everyone queued.
@@ -378,6 +411,7 @@ def _refresh(conn, viewers: set[int]) -> Roster:
     # A bullet duel the app started but never opened round one for.
     _settle_bullet(conn)
     roster = _status(conn, viewers)
+    roster.weekly = weekly
     if roster.live:
         roster.players = _players(conn, viewers)
     return roster

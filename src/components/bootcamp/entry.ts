@@ -38,10 +38,10 @@ export function entryFor(data: CampData, round: Round, user: number): Entry {
       late = true;
     }
   }
-  if (round.judge === "cf" && !me.linked)
+  if (!me.linked)
     return {
       playing: false,
-      note: "Link your Codeforces handle so your submissions count.",
+      note: "Link your Codeforces handle to enter this round.",
       link: { href: "/settings", label: "Open Settings" },
     };
   return {

@@ -1387,6 +1387,8 @@ returns boolean language sql stable as $$
   select exists(
     select from camp_rounds r
     join guild_memberships m on m.guild_id=r.guild_id and m.user_id=uid and m.joined_at<=sent
+    -- Kattis rounds too: the draw can only skip what it can see each player has tried.
+    join users u on u.id=uid and u.cf_handle is not null
     where r.id=rid and r.mode<>'sprint' and not r.cancelled
       and sent>=r.starts and sent<r.ends and now()<r.ends+interval '2 hours'
       and not exists(select from camp_players p where p.round_id=rid and p.user_id=uid)
@@ -1398,8 +1400,8 @@ returns boolean language sql stable as $$
                where e.round_id=rid and e.team_id=s.team_id)<3)))
 $$;
 
--- Enter the member's team, or the member alone. Someone who joined after their
--- team entered is added to it. Does nothing if they cannot enter.
+-- Enter the member's team, or the member alone. Someone who joined, or linked
+-- Codeforces, after their team entered is added to it. Does nothing if they cannot enter.
 create or replace function camp_enter(rid bigint, uid bigint, sent timestamptz)
 returns void language plpgsql as $$
 declare
@@ -1408,7 +1410,7 @@ declare
   eid bigint;
   late boolean;
 begin
-  -- Someone who linked Codeforces after their team entered.
+  -- Entered without a handle, before one was required.
   update camp_players p set handle=u.cf_handle from users u
     where p.round_id=rid and p.user_id=uid and p.handle is null
       and u.id=uid and u.cf_handle is not null;
@@ -1432,7 +1434,8 @@ begin
     select rid,eid,u.id,u.cf_handle,coalesce(u.display_name,u.github_login,u.cf_handle,'Member '||u.id),
       (select joined_at from camp_seats where team_id=tid and user_id=u.id)
     from users u
-    where (u.id=uid or not late and u.id in (select user_id from camp_seats where team_id=tid))
+    where (u.id=uid or not late and u.cf_handle is not null
+        and u.id in (select user_id from camp_seats where team_id=tid))
       -- Someone who already competed for another team stays with it this round.
       and not exists(select from camp_players p where p.round_id=rid and p.user_id=u.id);
 end $$;
@@ -1518,35 +1521,54 @@ drop trigger if exists attempt_verdict_notify on submissions;
 create trigger attempt_verdict_notify after update of verdict on submissions
   for each row when (old.verdict is distinct from new.verdict) execute function notify_attempt();
 
--- Draw disjoint topic sets. Prefer unseen problems, then ones used least recently.
+-- Draw disjoint topic sets that nobody in the guild has submitted to, solved or not.
+-- With a difficulty range each topic climbs evenly from the lowest to the highest.
+-- Prefer problems this guild hasn't used, then ones used least recently.
 create or replace function camp_draw(rid bigint, lanes text[], amount int) returns void language plpgsql as $$
 declare
   lane text;
   lane_num int := 0;
-  n int;
+  short text;
   gid bigint;
   low int;
   high int;
 begin
   select guild_id,min_rating,max_rating into strict gid,low,high from camp_rounds where id=rid;
   foreach lane in array lanes loop
-    insert into camp_problems(round_id,problem_id,pos,topic)
-    select rid,id,lane_num*amount+row_number() over(order by rating,id),lane from (
-      select pc.id,pc.rating from problem_catalog pc
+    with wanted as (
+      -- How many at each rating. Codeforces rates in hundreds. Without a range
+      -- there is one row, with no rating to match.
+      select target,count(*) need from (
+        select case when low is not null and high is not null then
+          round((low+(high-low)*i::numeric/greatest(amount-1,1))/100)::int*100 end target
+        from generate_series(0,amount-1) i) climb
+      group by target
+    ), fresh as (
+      select pc.id,pc.rating,w.target,w.need,
+        row_number() over(partition by w.target order by history.last_used nulls first,random()) nth
+      from wanted w join problem_catalog pc on w.target is null or pc.rating=w.target
       left join (select cp.problem_id,max(r.starts) last_used from camp_problems cp
         join camp_rounds r on r.id=cp.round_id where r.guild_id=gid and not r.cancelled
         group by cp.problem_id) history on history.problem_id=pc.id
       where pc.source='cf' and pc.active and pc.contest_id is not null and pc.rating is not null
-        and (low is null or pc.rating>=low) and (high is null or pc.rating<=high)
         and (lane='mixed' or lane=any(pc.tags))
         and not ('interactive'=any(pc.tags))
         and not exists(select from camp_problems where round_id=rid and problem_id=pc.id)
         and not exists(select from submissions s join guild_memberships m on m.user_id=s.user_id
-          where m.guild_id=gid and s.problem_id=pc.id and s.verdict='OK')
-      order by last_used nulls first, random() limit amount
-    ) pool;
-    get diagnostics n = row_count;
-    if n<>amount then raise exception 'Insufficient fresh problems for %',lane using errcode='P0001'; end if;
+          where m.guild_id=gid and s.problem_id=pc.id)
+    ), picked as (
+      insert into camp_problems(round_id,problem_id,pos,topic)
+      select rid,id,lane_num*amount+row_number() over(order by rating,id),lane
+      from fresh where nth<=need
+    )
+    select case lane when 'mixed' then 'There are' when 'dp' then 'Dynamic programming has'
+        else upper(left(lane,1))||substr(lane,2)||' has' end
+      ||' too few problems'||coalesce(' rated '||string_agg(target::text,', ' order by target),'')
+      ||' that nobody in the guild has tried.' into short
+    from wanted w
+    where need>(select count(*) from fresh f where f.target is not distinct from w.target)
+    having count(*)>0;
+    if short is not null then raise exception '%',short using errcode='P0001'; end if;
     lane_num := lane_num+1;
   end loop;
 end $$;
@@ -1564,9 +1586,10 @@ begin
     for update skip locked loop
     next_start := prev.ends + floor(greatest(0,extract(epoch from now()-prev.ends))/604800)*interval '168 hours';
     if next_start<=now() then next_start := next_start+interval '168 hours'; end if;
-    insert into camp_rounds(guild_id,title,mode,judge,starts,ends,topics,repeat_weekly,previous,created_by)
+    insert into camp_rounds(guild_id,title,mode,judge,starts,ends,topics,repeat_weekly,previous,created_by,
+        min_rating,max_rating)
       values(gid,prev.title,'marathon','cf',next_start,next_start+interval '168 hours',
-        prev.topics,true,prev.id,prev.created_by) on conflict(previous) do nothing returning id into next_id;
+        prev.topics,true,prev.id,prev.created_by,prev.min_rating,prev.max_rating) on conflict(previous) do nothing returning id into next_id;
     if next_id is not null then
       perform camp_draw(next_id,prev.topics,20);
       perform pg_notify('standings',json_build_object('type','camp','guild_id',gid)::text);

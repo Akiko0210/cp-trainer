@@ -11,7 +11,10 @@
   --chart-1..5 is the validated categorical set for mistake-tag series
   (order is the CVD-safety mechanism — never reorder or cycle).
 */
+/* color-scheme makes native controls (date picker icon, select menus,
+   scrollbars) follow the theme toggle rather than always drawing for light. */
 :root {
+  color-scheme: light;
   --page: #f7f8fa;
   --card: #ffffff;
   --card-2: #eff1f6;
@@ -97,6 +100,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --page: #0b0e14;
   --card: #151a23;
   --card-2: #1b2130;

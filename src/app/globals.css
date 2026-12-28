@@ -564,3 +564,29 @@ body {
     opacity: 1 !important;
   }
 }
+
+/* Kattis writes its own statement markup, so it is styled by element. List items
+   hold paragraphs: markers sit outside, or each one takes a line to itself. */
+.kattis-statement {
+  p, ul, ol, dl, table, blockquote, .figure { margin-block: 0.75rem; }
+  ul, ol { padding-inline-start: 1.5rem; }
+  ul { list-style: disc; }
+  ul ul { list-style: circle; }
+  ol { list-style: decimal; }
+  ol ol { list-style: lower-alpha; }
+  li { margin-block: 0.375rem; }
+  li > :first-child { margin-top: 0; }
+  li > :last-child { margin-bottom: 0; }
+  blockquote { padding-inline-start: 1.5rem; }
+  h2, h3 { font-weight: 600; }
+  h2 { margin-top: 1rem; }
+  a { text-decoration: underline; }
+  pre { overflow: auto; background: var(--page); padding: 0.5rem; }
+  table { max-width: 100%; }
+  table.sample { width: 100%; }
+  td { border: 1px solid var(--line); padding: 0.5rem; vertical-align: top; }
+  img { display: inline-block; }
+  .caption { margin-top: 0.5rem; color: var(--muted); }
+}
+/* Figures are drawn for white paper, often black on transparent. */
+.dark .kattis-statement img { background: #fff; padding: 0.5rem; border-radius: 0.5rem; }

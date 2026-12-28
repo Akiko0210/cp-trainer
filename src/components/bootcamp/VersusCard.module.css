@@ -1,0 +1,92 @@
+/*
+  The match poster. Two saturated panels meet on a slant, and stay the same in
+  light and dark so white text always has its contrast. Blue against magenta:
+  red, green and amber are verdicts in this app, so no side may look like one.
+*/
+.poster {
+  --one: oklch(0.49 0.17 256);
+  --two: oklch(0.49 0.19 322);
+  --slant: 3.5%;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #fff;
+  background: oklch(0.24 0.06 285);
+}
+.panel {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  transition: filter 0.6s;
+}
+.one {
+  clip-path: polygon(0 0, calc(50% + var(--slant)) 0, calc(50% - var(--slant)) 100%, 0 100%);
+  background: linear-gradient(115deg, var(--one), oklch(0.4 0.17 266));
+  animation: from-left 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.two {
+  clip-path: polygon(calc(50% + var(--slant)) 0, 100% 0, 100% 100%, calc(50% - var(--slant)) 100%);
+  background: linear-gradient(245deg, var(--two), oklch(0.4 0.18 308));
+  animation: from-right 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.lost {
+  filter: saturate(0.3) brightness(0.72);
+}
+/* The team's initials, too large to read as text. */
+.ghost {
+  position: absolute;
+  bottom: -0.32em;
+  font-size: clamp(6rem, 26cqw, 13rem);
+  font-style: italic;
+  line-height: 1;
+  letter-spacing: -0.06em;
+  opacity: 0.13;
+}
+.one .ghost { left: -0.06em; }
+.two .ghost { right: 0.02em; }
+.vs {
+  font-style: italic;
+  letter-spacing: -0.05em;
+  text-shadow: 0 0.06em 0.3em rgb(0 0 0 / 0.45);
+  animation: slam 0.45s 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+/* A round just taken: that side lights up once. */
+.flash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  animation: flash 0.9s ease-out;
+}
+/* The winner: one sweep of light, and the crown drops in. */
+.won::after {
+  content: "";
+  position: absolute;
+  inset: -20% auto -20% 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
+  transform: translateX(-120%) skewX(-12deg);
+  animation: sweep 1.3s 0.5s ease-out;
+}
+.crown {
+  animation: drop 0.6s 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.score {
+  display: inline-block;
+  animation: pop 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes from-left { from { transform: translateX(-40%); opacity: 0; } }
+@keyframes from-right { from { transform: translateX(40%); opacity: 0; } }
+@keyframes slam { from { transform: scale(2.4); opacity: 0; } }
+@keyframes flash { from { opacity: 0.55; } to { opacity: 0; } }
+@keyframes sweep { to { transform: translateX(420%) skewX(-12deg); } }
+@keyframes drop { from { transform: translateY(-14px) rotate(-18deg); opacity: 0; } }
+@keyframes pop { from { transform: scale(1.45); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .one, .two, .vs, .crown, .score, .flash::after, .won::after { animation: none; }
+  .panel { transition: none; }
+}

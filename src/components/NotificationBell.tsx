@@ -2,11 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ActionButton, fmtClock, useNow } from "./arena-ui";
 import LocalTime from "./LocalTime";
 import { AlertsToggle } from "./live-feed";
-import { describe, isLiveChallenge, useInbox } from "./NotificationsProvider";
+import { describe, isLiveChallenge, useInbox, useOpenRow } from "./NotificationsProvider";
 import type { InboxRow } from "@/lib/notification-queries";
 
 /*
@@ -136,7 +135,7 @@ function Row({
   onNavigate: () => void;
 }) {
   const inbox = useInbox()!;
-  const router = useRouter();
+  const go = useOpenRow(row);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const live = isLiveChallenge(row, now);
@@ -151,7 +150,7 @@ function Row({
     if (err) setError(err);
     else if (action === "accept") {
       onNavigate();
-      router.push("/guild/duels");
+      go.open();
     }
   };
 
@@ -168,7 +167,7 @@ function Row({
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
-            <span className={`truncate text-sm ${unread ? "font-medium" : ""}`}>{title}</span>
+            <span className={`min-w-0 text-sm [overflow-wrap:anywhere] ${unread ? "font-medium" : ""}`}>{title}</span>
             <span className="num shrink-0 text-[11px] text-muted">
               <LocalTime iso={row.created_at} mode="daytime" />
             </span>
@@ -189,9 +188,13 @@ function Row({
           )}
           {!live && (
             <Link
-              href="/guild/duels"
-              onClick={() => {
+              href={go.href}
+              onClick={(e) => {
                 inbox.markRead([row.id]);
+                if (go.elsewhere) {
+                  e.preventDefault();
+                  go.open();
+                }
                 onNavigate();
               }}
               className="mt-1 inline-block text-xs text-accent-dk hover:underline"

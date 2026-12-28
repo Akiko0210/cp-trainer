@@ -125,6 +125,22 @@ describe("while competing on a problem, its hint is off", () => {
       );
       return [[leader, rival], () => q("update duels set status='finished',finished_at=now() where id=$1", [d.id])];
     },
+    "team duel": async (problem) => {
+      const c = await camp();
+      const [A, B] = [await c.team(), await c.team()];
+      const d = await one(
+        `insert into team_duels(guild_id,challenger_team,opponent_team,status,started_at,deadline_at)
+         values($1,$2,$3,'active',now(),now()+interval '1 hour') returning id`,
+        [c.guild, A.id, B.id],
+      );
+      await q(
+        `insert into team_duel_players(duel_id,user_id,team_id)
+           select $1,user_id,team_id from camp_seats where guild_id=$2`,
+        [d.id, c.guild],
+      );
+      await q("insert into team_duel_rounds(duel_id,round_no,problem_id,target_rating,points) values($1,1,$2,1000,1)", [d.id, problem]);
+      return [[...A.people, ...B.people], () => q("update team_duels set status='finished',finished_at=now() where id=$1", [d.id])];
+    },
     "bullet duel": async (problem) => {
       const { guild, leader, member } = await camp();
       const rival = await member();

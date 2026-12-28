@@ -42,6 +42,8 @@ export type StandingsEvent =
   // changes ride the same channel, so every consumer's "something moved,
   // refetch" logic covers them with no new plumbing.
   | { type: "duel"; guild_id: number; duel_id: number; status: string }
+  // 016: a team duel, or one of its rounds (status 'round').
+  | { type: "team_duel"; guild_id: number; duel_id: number; status: string }
   | { type: "contest"; guild_id: number; contest_id: number; status: string }
   // 006: a battle's own row (status = its lifecycle) or one of its children
   // (status 'players' | 'match'). Consumers refetch and diff; nothing reads

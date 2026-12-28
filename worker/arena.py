@@ -1,5 +1,5 @@
-"""Fast solve detection for the arena: duels (classic and bullet), guild
-contests, battles, and Bootcamp's Codeforces rounds.
+"""Fast solve detection for the arena: duels (classic and bullet), team duels,
+guild contests, battles, and Bootcamp's Codeforces rounds.
 
 The scheduler mirrors everyone every 30 minutes, which is uselessly slow for
 "whoever solves it first wins". While something is being raced, this loop asks
@@ -401,6 +401,9 @@ def _players(conn, viewers: set[int]) -> list[Player]:
                 select unnest(array[challenger_id, opponent_id]) as uid, started_at as since
                   from duels where status = 'active'
                 union all
+                select tp.user_id, td.started_at from team_duel_players tp
+                  join team_duels td on td.id = tp.duel_id and td.status = 'active'
+                union all
                 select gp.user_id, c.started_at from guild_contest_players gp
                   join guild_contests c on c.id = gp.contest_id and c.status = 'active'
                 union all
@@ -442,6 +445,7 @@ def _status(conn, viewers: set[int]) -> Roster:
             f"""
             select
               (exists (select 1 from duels where status = 'active')
+                or exists (select 1 from team_duels where status = 'active')
                 or exists (select 1 from guild_contests where status = 'active')
                 or exists (select 1 from battle_matches where status = 'active')
                 or exists (select from camp_rounds r where r.mode <> 'marathon' and {_ROUND_ON})
@@ -456,6 +460,7 @@ def _status(conn, viewers: set[int]) -> Roster:
               -- Bells that matter only to a loop that is running anyway.
               (select min(t) from (
                  select deadline_at as t from duels where status = 'active'
+                 union all select deadline_at from team_duels where status = 'active'
                  union all select ends_at from guild_contests where status = 'active'
                  union all select deadline_at from battle_matches where status = 'active'
                  union all select r.ends + interval '3 minutes' from camp_rounds r where {_ROUND_ON}
@@ -471,7 +476,8 @@ def _status(conn, viewers: set[int]) -> Roster:
 
 def _sweep(conn) -> None:
     """Every clock-driven transition — arena_sweep() in the schema, shared
-    with the app's lazy per-request sweep so the two can never disagree."""
+    with the app's lazy per-request sweep so the two can never disagree. It also
+    settles team duels: the solves _save() has just written decide them here."""
     with conn.cursor() as cur:
         cur.execute("select arena_sweep(null::bigint)")
     conn.commit()

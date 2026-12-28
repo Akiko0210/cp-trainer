@@ -561,10 +561,16 @@ mirrored — so it is the one judge the calendar can't carry.
 
 ## ICPC practice (Kattis)
 
-165 real contest sets — World Finals, regionals, qualifiers — ingested from
-open.kattis.com by [seed_icpc.py](worker/seed_icpc.py). (The crawl finds 171
-sources; six are Code Jam and similar, dropped by the classifier in
-[icpc_taxonomy.py](worker/icpc_taxonomy.py).)
+78 real contest sets — World Finals, regionals, qualifiers — from
+open.kattis.com, each with exactly the problems of the real contest.
+
+[seed_icpc.py](worker/seed_icpc.py) ingests 165 (the crawl finds 171 sources; six
+are Code Jam and similar, dropped by [icpc_taxonomy.py](worker/icpc_taxonomy.py)).
+The other 87 are hidden: Kattis lists only part of some contests, merges others
+into one set, and some are practice sessions or have no public problem list to
+compare with. The confirmed names are the `offered_sets` view in
+[schema.sql](db/schema.sql), so a newly crawled set stays hidden until it is added
+there. A hidden set stays in the database, and past sessions on it still open.
 
 **Virtual contest.** Open a set and start it: five hours by default, one clock,
 problems lettered A, B, C. The statement sits beside the editor, submissions go

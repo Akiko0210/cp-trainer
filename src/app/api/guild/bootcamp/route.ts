@@ -18,7 +18,7 @@ async function handle(req: Request) {
     if (guild.my_role === "member") return Response.json([], { status: 403 });
     return Response.json(
       await q(
-        "select id,name from contest_sets where source='kattis' order by year desc,name",
+        "select id,name from offered_sets where source='kattis' order by year desc,name",
       ),
     );
   }

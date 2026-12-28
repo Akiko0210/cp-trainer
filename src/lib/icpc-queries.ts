@@ -38,7 +38,7 @@ export async function getContestSets(
               where cs.set_id = s.id and cs.user_id = $1) as last_session_at,
             (select count(*) from contest_sessions cs
               where cs.set_id = s.id and cs.user_id = $1)::int as sessions
-     from contest_sets s
+     from offered_sets s
      join contest_set_problems sp on sp.set_id = s.id
      join problem_catalog p on p.id = sp.problem_id
      left join (
@@ -49,7 +49,7 @@ export async function getContestSets(
        and ($3::text is null or s.region = $3)
        and ($4::text is null or s.series = $4)
        and ($5::int is null or s.year = $5)
-     group by s.id
+     group by s.id, s.slug, s.name, s.level, s.region, s.series, s.year, s.url
      order by s.year desc nulls last, s.name`,
     [
       userId,
@@ -71,18 +71,18 @@ export type SetFilterOptions = {
 export async function getSetFilterOptions(): Promise<SetFilterOptions> {
   const [levels, years, regions, series] = await Promise.all([
     q<{ level: string; n: number }>(
-      `select level, count(*)::int as n from contest_sets group by level`,
+      `select level, count(*)::int as n from offered_sets group by level`,
     ),
     q<{ year: number }>(
-      `select distinct year from contest_sets where year is not null order by year desc`,
+      `select distinct year from offered_sets where year is not null order by year desc`,
     ),
     q<{ region: string; n: number }>(
-      `select region, count(*)::int as n from contest_sets
+      `select region, count(*)::int as n from offered_sets
        where region is not null group by region order by n desc`,
     ),
     q<{ series: string; region: string; level: string; n: number }>(
       `select series, min(region) as region, min(level) as level, count(*)::int as n
-       from contest_sets where series is not null
+       from offered_sets where series is not null
        group by series order by series`,
     ),
   ]);
@@ -107,7 +107,7 @@ export async function getLadder(userId: number): Promise<LadderRung[]> {
             (select count(*) from contest_sessions cs
                join contest_sets s2 on s2.id = cs.set_id
               where cs.user_id = $1 and s2.level = s.level)::int as sessions
-     from contest_sets s
+     from offered_sets s
      join contest_set_problems sp on sp.set_id = s.id
      left join (
        select distinct problem_id from submissions

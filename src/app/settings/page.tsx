@@ -20,8 +20,8 @@ export default async function SettingsPage() {
   const [sync, icpc] = await Promise.all([
     getSyncState(user.id),
     one<{ sets: number; problems: number }>(
-      `select (select count(*) from contest_sets)::int as sets,
-              (select count(*) from contest_set_problems)::int as problems`,
+      `select (select count(*) from offered_sets)::int as sets,
+              (select count(*) from contest_set_problems sp join offered_sets s on s.id=sp.set_id)::int as problems`,
     ),
   ]);
 

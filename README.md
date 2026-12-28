@@ -162,7 +162,9 @@ The header, dashboard and live stream follow the current selection:
    its leaders. **Full standings** lists every team. Ties share a place.
    Only the overall placement earns league points.
    **Unsolved** excludes later practice solves. **Retry** narrows that list to
-   attempted problems. Open a result to see the attempts for that problem.
+   attempted problems. **Teams solved** counts the teams that solved a problem
+   during the round, out of those that have submitted anything in it. **Tries**
+   counts your team's submissions. Open a result to see each of them.
 4. **Insights** starts with your team, or you in an individual round. For spectators,
    the leader is the starting point. Select a competitor to compare, then
    select them again to remove the comparison. In ICPC and individual rounds

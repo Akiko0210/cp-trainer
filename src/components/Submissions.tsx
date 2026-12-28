@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Attempt } from "@/lib/arena-queries";
 import LocalTime from "./LocalTime";
+import { VerdictCode } from "./ui";
 
 /*
   Every submission in a race, from everyone in it, newest first. Its first job is
@@ -13,12 +14,6 @@ import LocalTime from "./LocalTime";
   judging included, stays neutral.
 */
 
-const RESULTS: Record<string, [string, string]> = {
-  OK: ["Accepted", "text-ac"],
-  WRONG_ANSWER: ["Wrong answer", "text-wa"],
-  TIME_LIMIT_EXCEEDED: ["Time limit exceeded", "text-tle"],
-};
-
 function Result({ verdict }: { verdict: string | null }) {
   if (verdict === null || verdict === "TESTING")
     return (
@@ -27,9 +22,7 @@ function Result({ verdict }: { verdict: string | null }) {
         Received, judging…
       </span>
     );
-  const words = verdict.replaceAll("_", " ").toLowerCase();
-  const [text, color] = RESULTS[verdict] ?? [words[0].toUpperCase() + words.slice(1), "text-ink"];
-  return <span className={color}>{text}</span>;
+  return <VerdictCode verdict={verdict} />;
 }
 
 export default function Submissions({

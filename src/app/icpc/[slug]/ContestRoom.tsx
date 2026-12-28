@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import CodePanel from "@/components/kattis/CodePanel";
+import CodePanel, { SPLIT } from "@/components/kattis/CodePanel";
 import ConnectDialog from "@/components/kattis/ConnectDialog";
 import RunResult from "@/components/kattis/RunResult";
 import { Statement } from "@/components/kattis/Statement";
@@ -131,7 +131,7 @@ export default function ContestRoom({
         </Card>
       )}
       {problem && (
-        <div key={problem.id} className="grid items-start gap-4 lg:grid-cols-2">
+        <div key={problem.id} className={SPLIT}>
           <ProblemStatement problem={problem} />
           {account ? (
             <CodePanel

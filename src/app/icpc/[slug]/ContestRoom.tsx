@@ -287,7 +287,7 @@ function ProblemStatement({ problem }: { problem: SetProblem }) {
       active = false;
     };
   }, [problem.url]);
-  if (loaded) return <Statement problem={loaded} />;
+  if (loaded) return <Statement problem={loaded} className="lg:max-h-[78vh]" />;
   return (
     <Card>
       <h2 className="font-display text-xl font-semibold">{problem.title}</h2>

@@ -1,9 +1,11 @@
 /* The browser-side maths: league table, topic cards, solve curves. No database. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { indexResults, problemLink } from "../../src/components/bootcamp/Board.tsx";
 import { clock, phase } from "../../src/components/bootcamp/Bootcamp.tsx";
-import { standings } from "../../src/components/bootcamp/League.tsx";
+import { League, standings } from "../../src/components/bootcamp/League.tsx";
 import { elapsed, firstSolves } from "../../src/components/bootcamp/SolveGraph.tsx";
 import { topicStandings } from "../../src/components/bootcamp/topic-standings.ts";
 
@@ -63,6 +65,15 @@ describe("league table", () => {
     }), "all");
     assert.deepEqual(row.results.map((r) => r.round.id), [2, 1]);
     assert.deepEqual(row.roster, ["Luna"]);
+  });
+
+  test("shows every team before any round has finished", () => {
+    const show = (input) => renderToStaticMarkup(createElement(League, { data: input, teamId: 1 }));
+    const html = show(data({}));
+    assert.match(html, /Ants/);
+    assert.match(html, /Bees/);
+    assert.doesNotMatch(html, /No teams yet/);
+    assert.match(show(data({ teams: [] })), /No teams yet/);
   });
 
   test("an empty bootcamp has an empty table", () => {

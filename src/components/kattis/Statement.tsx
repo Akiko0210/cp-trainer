@@ -64,7 +64,13 @@ function loadMath() {
     document.head.appendChild(script);
   }));
 }
-export const Statement = memo(function Statement({ problem }: { problem: Problem }) {
+export const Statement = memo(function Statement({
+  problem,
+  className = "",
+}: {
+  problem: Problem;
+  className?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = ref.current!;
@@ -112,7 +118,7 @@ export const Statement = memo(function Statement({ problem }: { problem: Problem
   }, [problem]);
   return (
     <article
-      className="min-w-0 overflow-auto rounded-(--radius-card) border border-line bg-card p-4 text-sm leading-relaxed sm:p-5 lg:max-h-[78vh]"
+      className={`min-w-0 overflow-auto rounded-(--radius-card) border border-line bg-card p-4 text-sm leading-relaxed sm:p-5 ${className}`}
     >
       <a
         href={problem.url}

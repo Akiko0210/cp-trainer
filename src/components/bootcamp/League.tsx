@@ -337,8 +337,7 @@ export function League({
   const [scoring, setScoring] = useState(false);
   const rows = useMemo(() => standings(data, mode), [data, mode]);
   const current = rows.find((t) => t.id === selected);
-  const anyResults = rows.some((t) => t.results.length);
-  const open = !!current && expanded && anyResults;
+  const open = !!current && expanded;
   const closeButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const close = useCallback(() => {
@@ -415,11 +414,9 @@ export function League({
         third and 2 for other scoring teams. A team with no solves or no sprint
         claims earns 0. Tied teams share a place and points.
       </p>
-      {!anyResults ? (
+      {!rows.length ? (
         <p className="border-y border-line py-10 text-center text-muted">
-          {mode === "all"
-            ? "No completed team rounds yet."
-            : "No completed " + modes[mode] + " rounds yet."}
+          No teams yet.
         </p>
       ) : (
         <div className={styles.split} data-open={open}>

@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import CodePanel from "@/components/kattis/CodePanel";
 import ConnectDialog from "@/components/kattis/ConnectDialog";
@@ -27,6 +29,26 @@ function EventClock({ round }: { round: NonNullable<Problem["round"]> }) {
         ? Math.floor(seconds / 60) + "m " + (seconds % 60) + "s left"
         : "Upsolving · no contest points"}
     </p>
+  );
+}
+
+/** Back to the page this one was opened from. A round opens its problems in a new
+    tab, with nothing to go back to, so the link then names the place itself. */
+function Back({ round }: { round?: number }) {
+  const router = useRouter();
+  return (
+    <Link
+      href={round ? `/guild/rounds/${round}` : "/icpc"}
+      className="mb-2 inline-block py-1 text-sm font-medium text-muted hover:text-ink"
+      onClick={(e) => {
+        const { navigation } = window as Window & { navigation?: { canGoBack: boolean } };
+        if (!navigation?.canGoBack || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        router.back();
+      }}
+    >
+      <span aria-hidden>← </span>Back
+    </Link>
   );
 }
 
@@ -119,7 +141,10 @@ export default function Editor({
 
   return (
     <div className="space-y-4 py-6">
-      <h1 className="font-display text-[26px] font-semibold tracking-tight">Open Kattis</h1>
+      <div>
+        <Back round={round} />
+        <h1 className="font-display text-[26px] font-semibold tracking-tight">Open Kattis</h1>
+      </div>
       {!round && (
         <form
           className="flex gap-2"
@@ -173,21 +198,24 @@ export default function Editor({
       {problem && account && (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <Statement problem={problem} />
-          <CodePanel
-            key={problem.url}
-            user={user}
-            url={problem.url}
-            account={account}
-            judging={!!job}
-            onConnect={() => setConnecting(true)}
-            onSubmit={submit}
-          >
-            {run && (
-              <div aria-live="polite" className="mt-4 border-t border-line pt-3">
-                <RunResult run={run} />
-              </div>
-            )}
-          </CodePanel>
+          {/* The statement scrolls with the page, so the editor stays beside it. */}
+          <div className="min-w-0 lg:sticky lg:top-24">
+            <CodePanel
+              key={problem.url}
+              user={user}
+              url={problem.url}
+              account={account}
+              judging={!!job}
+              onConnect={() => setConnecting(true)}
+              onSubmit={submit}
+            >
+              {run && (
+                <div aria-live="polite" className="mt-4 border-t border-line pt-3">
+                  <RunResult run={run} />
+                </div>
+              )}
+            </CodePanel>
+          </div>
         </div>
       )}
       {connecting && (

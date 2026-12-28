@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActionButton,
   fmtClock,
@@ -12,8 +12,8 @@ import {
 } from "./arena-ui";
 import BulletDuelView from "./BulletDuelView";
 import DuelForm from "./DuelForm";
+import DuelVersus, { DuelResult, type Faces } from "./DuelVersus";
 import { useGuildFetch, useGuildLive } from "./GuildLive";
-import { shortName } from "./guild-ui";
 import Submissions from "./Submissions";
 import { Toasts, useToasts } from "./Toast";
 import { Card, Label } from "./ui";
@@ -48,7 +48,14 @@ type DuelState = {
   detectable: boolean;
 };
 
-export default function DuelPanel({ meId }: { meId: number }) {
+export default function DuelPanel({
+  meId,
+  myAvatar,
+}: {
+  meId: number;
+  /** The member list is everyone else, so the viewer's own face comes separately. */
+  myAvatar: string | null;
+}) {
   const guildFetch = useGuildFetch();
   const { version, live, last, seq } = useGuildLive();
   const [state, setState] = useState<DuelState | null>(null);
@@ -138,6 +145,12 @@ export default function DuelPanel({ meId }: { meId: number }) {
     return () => clearTimeout(t);
   }, [ticking, deadlineMs, load]);
 
+  const members = state?.members;
+  const faces = useMemo<Faces>(
+    () => new Map([[meId, myAvatar], ...(members ?? []).map((m) => [m.user_id, m.avatar_url] as const)]),
+    [members, meId, myAvatar],
+  );
+
   if (!state) return <LoadingCard />;
 
   const iAmChallenger = duel?.challenger_id === meId;
@@ -157,312 +170,280 @@ export default function DuelPanel({ meId }: { meId: number }) {
       : duel.challenger_points
     : 0;
 
-  return (
-    <Card>
-      {!state.detectable && (
-        <p className="mb-3 text-sm text-muted">
-          Duels need the sync worker — solves are detected from the Codeforces
-          mirror, and nothing is watching it right now.
-        </p>
-      )}
+  // The one on screen above is not repeated in the list.
+  const recent = state.recent.filter((d) => d.id !== duel?.id).slice(0, 6);
+  const versus = duel && <DuelVersus duel={duel} meId={meId} faces={faces} />;
 
-      {/* ---- no duel: pick a victim, pick a mode. Hidden rather than removed
-           during one, so the last choices are still there for a rematch. ---- */}
-      <div hidden={!!duel}>
-        <DuelForm
-          label="Choose an opponent"
-          options={state.members.map((m) => ({
-            value: String(m.user_id),
-            label: m.display_name ?? m.github_login ?? m.cf_handle,
-            hint: m.cf_rating ? String(m.cf_rating) : undefined,
-          }))}
-          disabled={busy || !state.detectable}
-          onSend={(id, options) => {
-            arm();
-            void act("/api/guild/duels", { opponent_id: id, ...options });
-          }}
-        />
-        {state.members.length === 0 && (
-          <p className="mt-2 text-xs text-muted">
-            Nobody else with a linked handle yet — duels need two.
+  return (
+    <div className="space-y-6">
+      <Card>
+        {!state.detectable && (
+          <p className="mb-3 text-sm text-muted">
+            Duels need the sync worker — solves are detected from the Codeforces
+            mirror, and nothing is watching it right now.
           </p>
         )}
-      </div>
 
-      {/* ---- pending ---- */}
-      {duel?.status === "pending" && (
-        <div>
-          <p className="text-sm">
-            {iAmChallenger ? (
-              <>
-                Challenge sent to <strong>{rival?.name}</strong>. It expires in{" "}
-                <span className="num">{fmtClock(remaining ?? 0)}</span>.
-              </>
-            ) : (
-              <>
-                <strong>{rival?.name}</strong> challenges you!{" "}
-                {duel.mode === "bullet"
-                  ? "A bullet ladder — first AC takes each round, most points at the bell."
-                  : "Same problem for both, first AC wins."}{" "}
-                Expires in <span className="num">{fmtClock(remaining ?? 0)}</span>.
-              </>
-            )}
-          </p>
-          {duel.mode === "bullet" && (
-            <p className="mt-1 text-xs text-muted">
-              Bullet · {fmtDur(duel.duration_s)} · from {duel.bullet_start_rating},
-              +{duel.bullet_step} a round
+        {/* ---- no duel: pick a victim, pick a mode. Hidden rather than removed
+             during one, so the last choices are still there for a rematch. ---- */}
+        <div hidden={!!duel}>
+          <DuelForm
+            label="Choose an opponent"
+            options={state.members.map((m) => ({
+              value: String(m.user_id),
+              label: m.display_name ?? m.github_login ?? m.cf_handle,
+              hint: m.cf_rating ? String(m.cf_rating) : undefined,
+            }))}
+            disabled={busy || !state.detectable}
+            onSend={(id, options) => {
+              arm();
+              void act("/api/guild/duels", { opponent_id: id, ...options });
+            }}
+          />
+          {state.members.length === 0 && (
+            <p className="mt-2 text-xs text-muted">
+              Nobody else with a linked handle yet — duels need two.
             </p>
           )}
-          <div className="mt-3 flex gap-2">
-            {iAmChallenger ? (
-              <ActionButton
-                tone="quiet"
-                disabled={busy}
-                onClick={() =>
-                  void act(`/api/guild/duels/${duel.id}`, { action: "cancel" })
-                }
-              >
-                Withdraw
-              </ActionButton>
-            ) : (
-              <>
-                <ActionButton
-                  disabled={busy}
-                  onClick={() => {
-                    arm();
-                    void act(`/api/guild/duels/${duel.id}`, { action: "accept" });
-                  }}
-                >
-                  Accept — go!
-                </ActionButton>
+        </div>
+
+        {/* ---- pending ---- */}
+        {duel?.status === "pending" && (
+          <div>
+            {versus}
+            <p className="mt-3 text-sm">
+              {iAmChallenger ? (
+                <>
+                  Challenge sent to <strong>{rival?.name}</strong>. It expires in{" "}
+                  <span className="num">{fmtClock(remaining ?? 0)}</span>.
+                </>
+              ) : (
+                <>
+                  <strong>{rival?.name}</strong> challenges you!{" "}
+                  {duel.mode === "bullet"
+                    ? "A bullet ladder — first AC takes each round, most points at the bell."
+                    : "Same problem for both, first AC wins."}{" "}
+                  Expires in <span className="num">{fmtClock(remaining ?? 0)}</span>.
+                </>
+              )}
+            </p>
+            {duel.mode === "bullet" && (
+              <p className="mt-1 text-xs text-muted">
+                Bullet · {fmtDur(duel.duration_s)} · from {duel.bullet_start_rating},
+                +{duel.bullet_step} a round
+              </p>
+            )}
+            <div className="mt-3 flex gap-2">
+              {iAmChallenger ? (
                 <ActionButton
                   tone="quiet"
                   disabled={busy}
                   onClick={() =>
-                    void act(`/api/guild/duels/${duel.id}`, { action: "decline" })
+                    void act(`/api/guild/duels/${duel.id}`, { action: "cancel" })
                   }
                 >
-                  Decline
+                  Withdraw
                 </ActionButton>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ---- active: the race ---- */}
-      {duel?.status === "active" && duel.mode === "bullet" && (
-        <BulletDuelView
-          duel={duel}
-          meId={meId}
-          remainingMs={remaining ?? 0}
-          live={live}
-          busy={busy}
-          push={push}
-          onForfeit={() =>
-            void act(`/api/guild/duels/${duel.id}`, { action: "forfeit" })
-          }
-          onPoke={() =>
-            void act(`/api/guild/duels/${duel.id}`, { action: "poke" })
-          }
-        />
-      )}
-      {duel?.status === "active" && duel.mode === "classic" && (
-        <div>
-          <div className="flex items-baseline justify-between gap-3">
-            <p className="text-sm">
-              You vs <strong>{rival?.name}</strong> — first AC wins.
-            </p>
-            <span className="num text-lg font-semibold" title="Time left">
-              {fmtClock(remaining ?? 0)}
-            </span>
-          </div>
-          <a
-            href={duel.problem_url ?? "#"}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-3 block rounded-xl border border-line bg-page p-4 transition-colors hover:border-accent/60"
-          >
-            <div className="text-[15px] font-semibold">
-              {duel.problem_title ?? "The problem"}
-            </div>
-            <div className="num mt-1 text-xs text-muted">
-              {duel.problem_rating ? `rated ${duel.problem_rating} · ` : ""}
-              opens on Codeforces
-            </div>
-          </a>
-          <div className="mt-3">
-            <Submissions items={duel.attempts ?? []} meId={meId} />
-          </div>
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <p className="text-xs text-muted">
-              Submit on Codeforces as usual — the winner is picked from the
-              judge&apos;s own clock, checked every few seconds.
-            </p>
-            <ActionButton
-              tone="quiet"
-              disabled={busy}
-              onClick={() =>
-                void act(`/api/guild/duels/${duel.id}`, { action: "forfeit" })
-              }
-            >
-              Concede
-            </ActionButton>
-          </div>
-        </div>
-      )}
-
-      {/* ---- just finished ---- */}
-      {duel?.status === "finished" && (
-        <div>
-          <p className="text-sm">
-            {duel.mode === "bullet" ? (
-              duel.finish_reason === "forfeit" ? (
-                duel.winner_id === meId ? (
-                  <>
-                    <strong>You won</strong> — {rival?.name} conceded at{" "}
-                    <span className="num">
-                      {myPoints}–{theirPoints}
-                    </span>
-                    .
-                  </>
-                ) : (
-                  <>
-                    <strong>{duel.winner_name}</strong> takes it — you conceded at{" "}
-                    <span className="num">
-                      {myPoints}–{theirPoints}
-                    </span>
-                    .
-                  </>
-                )
-              ) : duel.winner_id === null ? (
-                <>
-                  Time! A draw,{" "}
-                  <span className="num">
-                    {myPoints}–{theirPoints}
-                  </span>{" "}
-                  over {duel.rounds_opened} round{duel.rounds_opened === 1 ? "" : "s"}.
-                  Honourably.
-                </>
-              ) : duel.winner_id === meId ? (
-                <>
-                  Time! <strong>You won</strong>{" "}
-                  <span className="num">
-                    {myPoints}–{theirPoints}
-                  </span>{" "}
-                  over {duel.rounds_opened} round{duel.rounds_opened === 1 ? "" : "s"}.
-                </>
               ) : (
                 <>
-                  Time! <strong>{duel.winner_name}</strong> wins{" "}
-                  <span className="num">
-                    {theirPoints}–{myPoints}
-                  </span>{" "}
-                  over {duel.rounds_opened} round{duel.rounds_opened === 1 ? "" : "s"}.
-                  Rematch?
+                  <ActionButton
+                    disabled={busy}
+                    onClick={() => {
+                      arm();
+                      void act(`/api/guild/duels/${duel.id}`, { action: "accept" });
+                    }}
+                  >
+                    Accept — go!
+                  </ActionButton>
+                  <ActionButton
+                    tone="quiet"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(`/api/guild/duels/${duel.id}`, { action: "decline" })
+                    }
+                  >
+                    Decline
+                  </ActionButton>
                 </>
-              )
-            ) : duel.finish_reason === "timeout" ? (
-              <>
-                Time ran out — nobody cracked{" "}
-                <strong>{duel.problem_title}</strong>. A draw, honourably.
-              </>
-            ) : duel.winner_id === meId ? (
-              <>
-                <strong>You won</strong>
-                {duel.finish_reason === "forfeit"
-                  ? ` — ${rival?.name} conceded.`
-                  : duel.winning_submitted_at && duel.started_at
-                    ? ` — AC in ${fmtClock(
-                        new Date(duel.winning_submitted_at).getTime() -
-                          new Date(duel.started_at).getTime(),
-                      )}.`
-                    : "."}
-              </>
-            ) : (
-              <>
-                <strong>{duel.winner_name}</strong> takes it
-                {duel.finish_reason === "forfeit"
-                  ? " — you conceded."
-                  : duel.winning_submitted_at && duel.started_at
-                    ? ` — AC in ${fmtClock(
-                        new Date(duel.winning_submitted_at).getTime() -
-                          new Date(duel.started_at).getTime(),
-                      )}. Rematch?`
-                    : "."}
-              </>
-            )}
-          </p>
-          <div className="mt-3">
-            <ActionButton tone="quiet" onClick={() => setDismissedId(duel.id)}>
-              Done
-            </ActionButton>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {error && (
-        <p role="alert" className="mt-3 text-sm text-wa">
-          {error}
-        </p>
-      )}
+        {/* ---- active: the race ---- */}
+        {duel?.status === "active" && duel.mode === "bullet" && (
+          <BulletDuelView
+            duel={duel}
+            meId={meId}
+            score={versus}
+            remainingMs={remaining ?? 0}
+            live={live}
+            busy={busy}
+            push={push}
+            onForfeit={() =>
+              void act(`/api/guild/duels/${duel.id}`, { action: "forfeit" })
+            }
+            onPoke={() =>
+              void act(`/api/guild/duels/${duel.id}`, { action: "poke" })
+            }
+          />
+        )}
+        {duel?.status === "active" && duel.mode === "classic" && (
+          <div>
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="text-sm">
+                You vs <strong>{rival?.name}</strong> — first AC wins.
+              </p>
+              <span className="num text-lg font-semibold" title="Time left">
+                {fmtClock(remaining ?? 0)}
+              </span>
+            </div>
+            <div className="mt-3">{versus}</div>
+            <a
+              href={duel.problem_url ?? "#"}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 block rounded-xl border border-line bg-page p-4 transition-colors hover:border-accent/60"
+            >
+              <div className="text-[15px] font-semibold">
+                {duel.problem_title ?? "The problem"}
+              </div>
+              <div className="num mt-1 text-xs text-muted">
+                {duel.problem_rating ? `rated ${duel.problem_rating} · ` : ""}
+                opens on Codeforces
+              </div>
+            </a>
+            <div className="mt-3">
+              <Submissions items={duel.attempts ?? []} meId={meId} />
+            </div>
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <p className="text-xs text-muted">
+                Submit on Codeforces as usual — the winner is picked from the
+                judge&apos;s own clock, checked every few seconds.
+              </p>
+              <ActionButton
+                tone="quiet"
+                disabled={busy}
+                onClick={() =>
+                  void act(`/api/guild/duels/${duel.id}`, { action: "forfeit" })
+                }
+              >
+                Concede
+              </ActionButton>
+            </div>
+          </div>
+        )}
 
-      {/* ---- recent results ---- */}
-      {state.recent.length > 0 && (
-        <div className="mt-5 border-t border-line pt-3">
-          <Label>Recent duels</Label>
-          <ul className="space-y-1.5">
-            {state.recent.slice(0, 5).map((d) => (
-              <li key={d.id} className="flex items-baseline gap-2 text-sm">
-                <span className="min-w-0 truncate">
-                  {d.winner_id === null ? (
+        {/* ---- just finished ---- */}
+        {duel?.status === "finished" && (
+          <div>
+            {versus}
+            <p className="mt-3 text-sm">
+              {duel.mode === "bullet" ? (
+                duel.finish_reason === "forfeit" ? (
+                  duel.winner_id === meId ? (
                     <>
-                      {shortName({ display_name: d.challenger_name })} ·{" "}
-                      {shortName({ display_name: d.opponent_name })} — draw
+                      <strong>You won</strong> — {rival?.name} conceded at{" "}
+                      <span className="num">
+                        {myPoints}–{theirPoints}
+                      </span>
+                      .
                     </>
                   ) : (
                     <>
-                      <strong>
-                        {shortName({ display_name: d.winner_name })}
-                      </strong>{" "}
-                      beat{" "}
-                      {shortName({
-                        display_name:
-                          d.winner_id === d.challenger_id
-                            ? d.opponent_name
-                            : d.challenger_name,
-                      })}
-                      {d.finish_reason === "forfeit" && " by concession"}
+                      <strong>{duel.winner_name}</strong> takes it — you conceded at{" "}
+                      <span className="num">
+                        {myPoints}–{theirPoints}
+                      </span>
+                      .
                     </>
-                  )}
-                  {d.mode === "bullet" && (
-                    <span className="num text-muted">
-                      {" "}
-                      · bullet{" "}
-                      {d.winner_id === d.opponent_id
-                        ? `${d.opponent_points}–${d.challenger_points}`
-                        : `${d.challenger_points}–${d.opponent_points}`}
-                    </span>
-                  )}
-                </span>
-                {d.mode === "classic" &&
-                  d.finish_reason === "solve" &&
-                  d.winning_submitted_at &&
-                  d.started_at && (
-                    <span className="num shrink-0 text-xs text-muted">
-                      {fmtClock(
-                        new Date(d.winning_submitted_at).getTime() -
-                          new Date(d.started_at).getTime(),
-                      )}
-                    </span>
-                  )}
-              </li>
+                  )
+                ) : duel.winner_id === null ? (
+                  <>
+                    Time! A draw,{" "}
+                    <span className="num">
+                      {myPoints}–{theirPoints}
+                    </span>{" "}
+                    over {duel.rounds_opened} round{duel.rounds_opened === 1 ? "" : "s"}.
+                    Honourably.
+                  </>
+                ) : duel.winner_id === meId ? (
+                  <>
+                    Time! <strong>You won</strong>{" "}
+                    <span className="num">
+                      {myPoints}–{theirPoints}
+                    </span>{" "}
+                    over {duel.rounds_opened} round{duel.rounds_opened === 1 ? "" : "s"}.
+                  </>
+                ) : (
+                  <>
+                    Time! <strong>{duel.winner_name}</strong> wins{" "}
+                    <span className="num">
+                      {theirPoints}–{myPoints}
+                    </span>{" "}
+                    over {duel.rounds_opened} round{duel.rounds_opened === 1 ? "" : "s"}.
+                    Rematch?
+                  </>
+                )
+              ) : duel.finish_reason === "timeout" ? (
+                <>
+                  Time ran out — nobody cracked{" "}
+                  <strong>{duel.problem_title}</strong>. A draw, honourably.
+                </>
+              ) : duel.winner_id === meId ? (
+                <>
+                  <strong>You won</strong>
+                  {duel.finish_reason === "forfeit"
+                    ? ` — ${rival?.name} conceded.`
+                    : duel.winning_submitted_at && duel.started_at
+                      ? ` — AC in ${fmtClock(
+                          new Date(duel.winning_submitted_at).getTime() -
+                            new Date(duel.started_at).getTime(),
+                        )}.`
+                      : "."}
+                </>
+              ) : (
+                <>
+                  <strong>{duel.winner_name}</strong> takes it
+                  {duel.finish_reason === "forfeit"
+                    ? " — you conceded."
+                    : duel.winning_submitted_at && duel.started_at
+                      ? ` — AC in ${fmtClock(
+                          new Date(duel.winning_submitted_at).getTime() -
+                            new Date(duel.started_at).getTime(),
+                        )}. Rematch?`
+                      : "."}
+                </>
+              )}
+            </p>
+            <div className="mt-3">
+              <ActionButton tone="quiet" onClick={() => setDismissedId(duel.id)}>
+                Done
+              </ActionButton>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-wa">
+            {error}
+          </p>
+        )}
+
+        <Toasts items={toasts} />
+      </Card>
+
+      {/* ---- recent results ---- */}
+      {recent.length > 0 && (
+        <section>
+          <Label>Recent duels</Label>
+          <ul className="grid gap-3 lg:grid-cols-2">
+            {recent.map((d) => (
+              <DuelResult key={d.id} duel={d} meId={meId} faces={faces} />
             ))}
           </ul>
-        </div>
+        </section>
       )}
-      <Toasts items={toasts} />
-    </Card>
+    </div>
   );
 }

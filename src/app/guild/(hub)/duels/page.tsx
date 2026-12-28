@@ -27,7 +27,7 @@ export default async function GuildDuelsPage() {
           clock. Nothing but pride at stake.
         </p>
       </div>
-      <DuelPanel meId={user.id} />
+      <DuelPanel meId={user.id} myAvatar={user.avatar_url} />
     </div>
   );
 }

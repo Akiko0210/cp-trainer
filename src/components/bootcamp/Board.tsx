@@ -5,19 +5,21 @@ import { topic, field } from "./Controls";
 import { topicStandings } from "./topic-standings";
 import { elapsed } from "./SolveGraph";
 import Submissions from "../Submissions";
+import { VerdictCode } from "../ui";
 
 type Props = { data: CampData; round: Round; scores: Score[] };
 export function indexResults(runs: Run[]) {
-  const result = new Map<number, { winner?: Run; attempts: Run[] }>();
+  const result = new Map<number, { winner?: Run; attempts: Run[]; solvers: Set<number> }>();
   for (const run of runs) {
     let row = result.get(run.problem);
     if (!row) {
-      row = { attempts: [] };
+      row = { attempts: [], solvers: new Set() };
       result.set(run.problem, row);
     }
     row.attempts.push(run);
     if (run.verdict === "OK" && !run.upsolve) {
       row.winner ??= run;
+      row.solvers.add(run.entry);
     }
   }
   return result;
@@ -32,17 +34,9 @@ export function problemLink(p: Problem, round: Round, playing: boolean) {
   );
 }
 
-const verdictNames: Record<string, string> = {
-  OK: "Accepted",
-  WRONG_ANSWER: "WA",
-  TIME_LIMIT_EXCEEDED: "TLE",
-  MEMORY_LIMIT_EXCEEDED: "MLE",
-  RUNTIME_ERROR: "RE",
-  COMPILATION_ERROR: "CE",
-  TESTING: "Judging",
-};
-function verdict(code: string) {
-  return verdictNames[code] ?? code.replaceAll("_", " ");
+function Verdict({ code }: { code: string }) {
+  if (code === "TESTING") return <span className="text-accent-dk">Judging</span>;
+  return <VerdictCode verdict={code} />;
 }
 
 const OVERALL = "overall";
@@ -306,13 +300,16 @@ export function Board({
   const [opened, setOpened] = useState<number>();
   const mine = scores.find((s) => s.mine);
   const results = indexResults(data.runs);
+  // Everyone who submitted during the round. Practice afterwards doesn't count.
+  const entrants = new Set(data.runs.filter((r) => !r.upsolve).map((r) => r.entry)).size;
+  const side = round.mode === "solo" ? "Players" : "Teams";
   const allowEntry = playing && data.now < +new Date(round.ends) + 604800000;
   const rows = data.problems.map((p) => {
     const info = results.get(p.id);
     const attempts = info?.attempts.filter((a) => a.entry === mine?.id) ?? [];
     const accepted = attempts.find((a) => a.verdict === "OK");
     const claimed = scores.find((s) => s.id === info?.winner?.entry);
-    return { p, attempts, accepted, claimed };
+    return { p, attempts, accepted, claimed, solvers: info?.solvers.size ?? 0 };
   });
   const filters = [
     "All",
@@ -329,7 +326,7 @@ export function Board({
           : !accepted && (filter !== "Retry" || attempts.length))),
   );
   const grid =
-    "grid items-center grid-cols-[2rem_minmax(0,1fr)_auto] sm:grid-cols-[2.75rem_minmax(0,1fr)_5rem_minmax(8rem,22%)_8rem] gap-1 sm:gap-3 px-1 sm:px-3";
+    "grid items-center grid-cols-[2rem_minmax(0,1fr)_auto] md:grid-cols-[2.75rem_minmax(0,1fr)_3.5rem_6.5rem_minmax(6rem,18%)_3rem_6rem] gap-1 sm:gap-3 px-1 sm:px-3";
   return (
     <section aria-label="Round problems">
       {marathon && (
@@ -389,18 +386,20 @@ export function Board({
       <div className={grid + " pb-2 text-xs font-medium text-muted"}>
         <span>#</span>
         <span>Problem</span>
-        <span className="hidden sm:block">
+        <span className="hidden md:block">
           {round.judge === "cf" ? "Rating" : ""}
         </span>
-        <span className="hidden sm:block">
+        <span className="hidden md:block">{side} solved</span>
+        <span className="hidden md:block">
           {sprint ? "Claimed by" : playing ? "Solved by" : ""}
         </span>
+        <span className="hidden md:block">{playing ? "Tries" : ""}</span>
         <span className="text-right">
           {playing ? "Your result" : sprint ? "Claim" : ""}
         </span>
       </div>
       <ol className="divide-y divide-line border-y border-line">
-        {visible.map(({ p, attempts, accepted, claimed }) => {
+        {visible.map(({ p, attempts, accepted, claimed, solvers }) => {
           const latest = attempts.at(-1);
           const by = sprint ? claimed?.name : accepted?.member;
           const expanded = opened === p.id;
@@ -421,21 +420,34 @@ export function Board({
                     ↗
                   </span>
                   {lane === OVERALL && (
-                    <span className="hidden text-xs font-normal text-muted sm:block">
+                    <span className="hidden text-xs font-normal text-muted md:block">
                       {topic(p.topic)}
                     </span>
                   )}
-                  <span className="block text-xs font-normal text-muted sm:hidden">
-                    {[lane === OVERALL && topic(p.topic), p.rating, by]
+                  <span className="block text-xs font-normal text-muted md:hidden">
+                    {[
+                      lane === OVERALL && topic(p.topic),
+                      p.rating,
+                      entrants > 0 && `${solvers}/${entrants} solved`,
+                      by,
+                      attempts.length > 0 &&
+                        attempts.length + (attempts.length === 1 ? " try" : " tries"),
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
                 </a>
-                <span className="hidden tabular-nums text-muted sm:block">
+                <span className="hidden tabular-nums text-muted md:block">
                   {p.rating}
                 </span>
-                <span className="hidden truncate text-muted sm:block">
+                <span className="hidden tabular-nums text-muted md:block">
+                  {entrants > 0 ? `${solvers} / ${entrants}` : "—"}
+                </span>
+                <span className="hidden truncate text-muted md:block" title={by}>
                   {by ?? (sprint ? "Unclaimed" : "")}
+                </span>
+                <span className="hidden tabular-nums text-muted md:block">
+                  {attempts.length || ""}
                 </span>
                 {latest ? (
                   <button
@@ -444,23 +456,11 @@ export function Board({
                     onClick={() => setOpened(expanded ? undefined : p.id)}
                     className="py-3 text-right text-xs font-medium sm:text-sm"
                   >
-                    <span
-                      className={
-                        accepted
-                          ? "text-ac"
-                          : latest.verdict === "WRONG_ANSWER"
-                            ? "text-wa"
-                            : latest.verdict === "TIME_LIMIT_EXCEEDED"
-                              ? "text-tle"
-                              : "text-accent-dk"
-                      }
-                    >
-                      {accepted
-                        ? accepted.upsolve
-                          ? "Upsolved"
-                          : "Accepted"
-                        : verdict(latest.verdict)}
-                    </span>
+                    {accepted?.upsolve ? (
+                      <span className="text-ac">Upsolved</span>
+                    ) : (
+                      <Verdict code={(accepted ?? latest).verdict} />
+                    )}
                     <span className="ml-1.5 text-muted">
                       {expanded ? "−" : "+"}
                     </span>
@@ -489,11 +489,7 @@ export function Board({
                       </span>
                       <span className="flex-1">{a.member}</span>
                       {a.upsolve && <span>Practice</span>}
-                      <span>
-                        {a.verdict === "OK"
-                          ? "Accepted"
-                          : a.verdict.replaceAll("_", " ")}
-                      </span>
+                      <Verdict code={a.verdict} />
                     </li>
                   ))}
                 </ul>

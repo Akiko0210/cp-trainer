@@ -7,6 +7,7 @@ import { indexResults, problemLink } from "../../src/components/bootcamp/Board.t
 import { clock, phase } from "../../src/components/bootcamp/Bootcamp.tsx";
 import { League, standings } from "../../src/components/bootcamp/League.tsx";
 import { elapsed, firstSolves } from "../../src/components/bootcamp/SolveGraph.tsx";
+import Submissions from "../../src/components/Submissions.tsx";
 import { topicStandings } from "../../src/components/bootcamp/topic-standings.ts";
 
 const NOW = Date.parse("2026-01-10T12:00:00Z");
@@ -117,6 +118,15 @@ describe("problem list", () => {
     assert.equal(index.get(6).winner, undefined, "practice never wins a problem");
   });
 
+  test("counts each team that solved a problem in the round once", () => {
+    const index = indexResults([
+      run(1, 5, 1), run(1, 5, 2, { player: 2 }), run(2, 5, 3), run(3, 5, 4, { verdict: "WRONG_ANSWER" }),
+      run(3, 5, 400, { upsolve: true }), run(3, 6, 5, { verdict: "WRONG_ANSWER" }),
+    ]);
+    assert.deepEqual([...index.get(5).solvers], [1, 2]);
+    assert.equal(index.get(6).solvers.size, 0);
+  });
+
   test("Kattis links open the editor, bound to the round only for entrants", () => {
     const p = { url: "https://open.kattis.com/problems/hello" };
     const encoded = "/icpc/kattis?problem=https%3A%2F%2Fopen.kattis.com%2Fproblems%2Fhello";
@@ -146,5 +156,25 @@ describe("clocks", () => {
     assert.equal(elapsed(0), "0:00");
     assert.equal(elapsed(65), "1:05");
     assert.equal(elapsed(1500), "1d 1:00");
+  });
+});
+
+describe("submission list", () => {
+  const show = (verdict) => renderToStaticMarkup(createElement(Submissions, {
+    meId: 1, items: [{ id: 1, user_id: 1, name: "M", submitted_at: at(0), verdict, label: null }],
+  }));
+  test("names results by their short code, with the full name on hover", () => {
+    for (const [verdict, short, label] of [
+      ["OK", "AC", "Accepted"], ["WRONG_ANSWER", "WA", "Wrong answer"], ["TIME_LIMIT_EXCEEDED", "TLE", "Time limit"],
+      ["RUNTIME_ERROR", "RE", "Runtime error"], ["COMPILATION_ERROR", "CE", "Compile error"], ["MEMORY_LIMIT_EXCEEDED", "MLE", "Memory limit"],
+    ])
+      assert.match(show(verdict), new RegExp(`<abbr title="${label}"[^>]*>${short}</abbr>`));
+  });
+  test("keeps green, red and amber for AC, WA and TLE", () => {
+    for (const verdict of ["RUNTIME_ERROR", "COMPILATION_ERROR", "MEMORY_LIMIT_EXCEEDED"])
+      assert.doesNotMatch(show(verdict), /text-(ac|wa|tle)\b/);
+  });
+  test("says when a submission is still being judged", () => {
+    for (const verdict of [null, "TESTING"]) assert.match(show(verdict), /Received, judging/);
   });
 });

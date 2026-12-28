@@ -26,6 +26,22 @@ export function Label({ children }: { children: React.ReactNode }) {
   );
 }
 
+const VERDICT_TEXT: Record<string, string> = {
+  OK: "text-ac",
+  WRONG_ANSWER: "text-wa",
+  TIME_LIMIT_EXCEEDED: "text-tle",
+};
+
+/** A verdict as its plain short code (AC, WA, TLE, RE…), named in full on hover. */
+export function VerdictCode({ verdict }: { verdict: string }) {
+  const { short, label } = verdictMeta(verdict);
+  return (
+    <abbr title={label} className={"no-underline " + (VERDICT_TEXT[verdict] ?? "text-ink")}>
+      {short}
+    </abbr>
+  );
+}
+
 export function VerdictBadge({ verdict }: { verdict: string | null }) {
   const m = verdictMeta(verdict);
   return (

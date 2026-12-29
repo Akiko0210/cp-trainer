@@ -39,10 +39,10 @@ function defaultStart(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function StatusPill({ status }: { status: BattleStatus }) {
+export function StatusPill({ status }: { status: BattleStatus | "lobby" }) {
   const label =
-    status === "scheduled"
-      ? "scheduled"
+    status === "scheduled" || status === "lobby"
+      ? status
       : status === "active"
         ? "live"
         : status === "closing"

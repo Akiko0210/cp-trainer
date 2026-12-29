@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { armChime, requestNotifyPermission } from "@/lib/alerts";
-import type { TeamDuel, TeamOption } from "@/lib/team-duels";
+import type { DuelSide, TeamDuel, TeamOption } from "@/lib/team-duels";
 import {
   ActionButton,
   BigClock,
@@ -18,10 +18,11 @@ import DuelForm from "../DuelForm";
 import { shortName } from "../guild-ui";
 import { useGuildFetch, useGuildLive, useLiveHold } from "../GuildLive";
 import { AlertsToggle, useArenaAlerts, useFeedAlerts, type FeedItem } from "../live-feed";
-import LocalTime from "../LocalTime";
 import Submissions from "../Submissions";
 import { Toasts, useToasts } from "../Toast";
 import { Card, Label } from "../ui";
+import { VersusResult } from "../Versus";
+import { TeamMark } from "./TeamRow";
 import VersusCard, { sides } from "./VersusCard";
 
 /*
@@ -184,7 +185,7 @@ export default function TeamDuels({ me }: { me: number }) {
       {results.length > (latest ? 1 : 0) && (
         <div>
           <Label>Recent results</Label>
-          <ul className="divide-y divide-line rounded-xl border border-line bg-card">
+          <ul className="grid gap-3 lg:grid-cols-2">
             {results.filter((d) => d !== latest).map((d) => (
               <Result key={d.id} duel={d} />
             ))}
@@ -403,24 +404,19 @@ function outcome(d: TeamDuel): string {
 
 function Result({ duel }: { duel: TeamDuel }) {
   const [one, two] = sides(duel);
-  const name = (s: { id: number; name: string }) => (
-    <span className={"[overflow-wrap:anywhere] " + (duel.winner_team === s.id ? "font-semibold" : "")}>{s.name}</span>
-  );
+  const side = ({ id, name, points }: DuelSide) => ({ id, name, points, mark: <TeamMark name={name} /> });
+  // A classic duel is a ladder of one round.
+  const solved = duel.rounds.find((r) => r.won_at);
   return (
-    <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-3">
-      <span className="min-w-0">
-        {name(one)}
-        <span className="num mx-2 text-muted">
-          {duel.mode === "bullet" ? `${one.points} – ${two.points}` : "vs"}
-        </span>
-        {name(two)}
-        {duel.winner_team === null && <span className="text-muted"> · draw</span>}
-      </span>
-      <span className="text-xs text-muted">
-        {duel.mode === "bullet" ? "Bullet" : "Classic"}
-        {duel.finish_reason === "forfeit" && ", conceded"} ·{" "}
-        <LocalTime iso={duel.finished_at!} mode="dateTime" />
-      </span>
-    </li>
+    <VersusResult
+      one={side(one)}
+      two={side(two)}
+      winner={duel.winner_team}
+      mode={duel.mode}
+      durationS={duel.duration_s}
+      finishedAt={duel.finished_at}
+      conceded={duel.finish_reason === "forfeit"}
+      solvedInMs={solved?.won_at ? Date.parse(solved.won_at) - Date.parse(solved.opened_at) : null}
+    />
   );
 }

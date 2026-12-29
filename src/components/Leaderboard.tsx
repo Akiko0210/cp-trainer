@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useGuildFetch, useGuildLive } from "./GuildLive";
+import { useState } from "react";
+import { useGuildLive } from "./GuildLive";
 import Select from "./Select";
 import { Avatar, Crown, Medal } from "./guild-ui";
+import { useGuildData } from "./useGuildData";
 import { useRankMotion } from "./useRankMotion";
 import type { GuildActivity, Standing } from "@/lib/guild-queries";
 import { guildHue } from "@/lib/guild-brand";
@@ -40,6 +41,15 @@ const BOARDS = [
   { id: "solved", label: "Solved · 30d", hint: "problems cleared" },
 ] as const;
 
+function boardPath(board: string, category: string): string {
+  const params = new URLSearchParams({ board });
+  if (category) params.set("category", category);
+  return `/api/guild/standings?${params}`;
+}
+
+/** The board every visit opens on. */
+export const DEFAULT_BOARD = boardPath("elo", "");
+
 export default function Leaderboard({
   meId,
   initial,
@@ -54,34 +64,16 @@ export default function Leaderboard({
   /** Without controls the board stays on overall ability. */
   controls?: boolean;
 }) {
-  const guildFetch = useGuildFetch();
-  const { version, live, pulse } = useGuildLive();
+  const { live, pulse } = useGuildLive();
   const [board, setBoard] = useState<string>("elo");
   const [category, setCategory] = useState<string>("");
-  const [fetched, setFetched] = useState(initial);
-  const [failed, setFailed] = useState(false);
-  const useInitial = !!initial && version === 0 && board === "elo" && !category;
-  const data = useInitial ? initial : fetched;
-
-  useEffect(() => {
-    // The first server payload already contains the default board.
-    if (useInitial) return;
-    let cancelled = false;
-    void (async () => {
-      const params = new URLSearchParams({ board });
-      if (category) params.set("category", category);
-      const res = await guildFetch(`/api/guild/standings?${params}`);
-      if (!cancelled) setFailed(!res.ok);
-      if (!res.ok) return;
-      const payload: Payload = await res.json();
-      if (!cancelled) setFetched(payload);
-    })();
-    // Guards against a slow response for the previous tab landing after a
-    // faster one for the tab you actually switched to.
-    return () => {
-      cancelled = true;
-    };
-  }, [board, category, version, useInitial, guildFetch]);
+  const path = boardPath(board, category);
+  const { data: saved, failed } = useGuildData<Payload>(path);
+  const current = saved ?? (path === DEFAULT_BOARD ? initial : undefined);
+  // A board opened for the first time keeps the previous rows up while it loads.
+  const [shown, setShown] = useState(current);
+  if (current && current !== shown) setShown(current);
+  const data = current ?? shown;
 
   if (!data)
     return (

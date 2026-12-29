@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import GuildTabSync from "../GuildTabSync";
 import GuildHeader from "../GuildHeader";
 import GuildTabs from "@/components/GuildTabs";
@@ -12,7 +13,10 @@ export default async function GuildHubLayout({
   children: React.ReactNode;
 }) {
   const user = await getSessionUser();
-  const guild = user && (await getMyGuild(user.id));
+  // Here rather than only in the pages: their loading states stream first, and a
+  // redirect after that is a page that says "Loading…" before it moves on.
+  if (!user) redirect("/signin");
+  const guild = await getMyGuild(user.id);
   if (!guild) return children;
   const canInvite = guild.my_role === "leader" || guild.my_role === "officer";
   return (

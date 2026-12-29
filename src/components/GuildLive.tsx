@@ -53,7 +53,7 @@ export function useGuildLive(): LiveState {
   return useContext(Ctx);
 }
 
-function guildUrl(path: string, guildId: number | null) {
+export function guildUrl(path: string, guildId: number | null) {
   return guildId === null ? path : `${path}${path.includes("?") ? "&" : "?"}guild=${guildId}`;
 }
 

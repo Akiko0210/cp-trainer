@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActionButton,
   fmtClock,
@@ -12,11 +12,12 @@ import {
 } from "./arena-ui";
 import BulletDuelView from "./BulletDuelView";
 import DuelForm from "./DuelForm";
-import { useGuildFetch, useGuildLive } from "./GuildLive";
+import { useGuildLive } from "./GuildLive";
 import { shortName } from "./guild-ui";
 import Submissions from "./Submissions";
 import { Toasts, useToasts } from "./Toast";
 import { Card, Label } from "./ui";
+import { useGuildData } from "./useGuildData";
 import { armChime, requestNotifyPermission } from "@/lib/alerts";
 import type { Duel } from "@/lib/arena-queries";
 
@@ -49,39 +50,12 @@ type DuelState = {
 };
 
 export default function DuelPanel({ meId }: { meId: number }) {
-  const guildFetch = useGuildFetch();
-  const { version, live, last, seq } = useGuildLive();
-  const [state, setState] = useState<DuelState | null>(null);
+  const { live, last, seq } = useGuildLive();
+  const { data: state, load } = useGuildData<DuelState>("/api/guild/duels");
   // A finished duel stays on screen until dismissed; remember which one was
   // waved away so it doesn't reappear on the next refetch.
   const [dismissedId, setDismissedId] = useState<number | null>(null);
   const { toasts, push } = useToasts();
-
-  const load = useCallback(async () => {
-    try {
-      const res = await guildFetch("/api/guild/duels");
-      if (res.ok) setState((await res.json()) as DuelState);
-    } catch {
-      // Transient fetch failure: keep showing what we had; the next version
-      // bump or countdown expiry retries.
-    }
-  }, [guildFetch]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await guildFetch("/api/guild/duels");
-        if (!res.ok || cancelled) return;
-        setState((await res.json()) as DuelState);
-      } catch {
-        // Transient failure — the next version bump retries.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [version, guildFetch]);
 
   /*
     A bullet round closing is the one event where the 400ms coalesce in

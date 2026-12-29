@@ -1,5 +1,6 @@
 import Leaderboard from "@/components/Leaderboard";
 import LeaveGuild from "./LeaveGuild";
+import StandingsSummary from "./StandingsSummary";
 import {
   getGuildActivity,
   getStandings,
@@ -17,9 +18,6 @@ export default async function MemberStandings({
     getGuildActivity(guild.id, 12),
   ]);
 
-  const solved30 = standings.reduce((n, s) => n + s.solved_30d, 0);
-  const bestStreak = standings.reduce((n, s) => Math.max(n, s.streak), 0);
-
   return (
     <div>
       <div className="mb-3">
@@ -30,11 +28,7 @@ export default async function MemberStandings({
           Ability is the calibrated Rasch estimate, which prices what you fail
           as well as what you clear — grinding easy problems can&apos;t move it.
         </p>
-        <p className="num mt-2 text-xs text-muted">
-          {solved30} solved in 30d
-          <span className="font-sans"> · best streak </span>
-          {bestStreak}
-        </p>
+        <StandingsSummary initial={standings} />
       </div>
       <Leaderboard meId={user.id} initial={{ standings, activity }} />
 

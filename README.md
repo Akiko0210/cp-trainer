@@ -364,6 +364,12 @@ have their own pages. `/guild/manage` lists every guild you belong to; picking
 one makes it active, and **Join a guild** and **Create new guild** open their
 forms in a pop-up.
 
+The club tabs answer a click from the browser. Each page and its data load ahead
+once the guild is open, a tab you return to shows its last copy
+(`src/lib/guild-cache.ts`), and every visit loads a new one behind it. So a
+status can be out of date for a moment; the server still checks every action.
+The copies are per guild and last until the page reloads, which switching guilds does.
+
 A challenge finds you wherever you are. Every duel transition — sent,
 accepted, declined, withdrawn, expired, finished — writes a row to a
 per-person **inbox** (a trigger on `duels` or `team_duels`, so the app, the worker and the

@@ -736,6 +736,7 @@ pnpm build
 pnpm test:arena
 pnpm test:auth
 pnpm test:bootcamp
+pnpm test:guild
 pnpm test:icpc
 pnpm test:techniques
 pnpm test:deploy

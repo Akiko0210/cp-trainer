@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { ActionButton, fmtDur, LoadingCard, useAct } from "./arena-ui";
 import { countdown, useNowMs } from "./contest-ui";
-import { useGuildFetch, useGuildLive } from "./GuildLive";
 import { Avatar, shortName } from "./guild-ui";
 import LocalTime from "./LocalTime";
 import Select from "./Select";
 import { Card, Label } from "./ui";
+import { useGuildData } from "./useGuildData";
 import { BATTLE_LIMITS } from "@/lib/arena-rules";
 import type { Battle, BattleStatus } from "@/lib/battle-queries";
 
@@ -64,43 +64,16 @@ export function StatusPill({ status }: { status: BattleStatus | "lobby" }) {
 }
 
 export default function BattlesPanel({ meId }: { meId: number }) {
-  const guildFetch = useGuildFetch();
-  const { version } = useGuildLive();
-  const [state, setState] = useState<BattlesState | null>(null);
+  const { data: state, load } = useGuildData<BattlesState>("/api/guild/battles");
   const now = useNowMs();
   // The form. A wall-clock default is safe here because the form is never
-  // server-rendered: the panel shows LoadingCard until its first fetch lands.
+  // server-rendered: the panel shows LoadingCard until it has data, which only the browser loads.
   const [name, setName] = useState("");
   const [startsAt, setStartsAt] = useState(defaultStart);
   const [minutes, setMinutes] = useState("60");
   const [size, setSize] = useState("8");
   const [base, setBase] = useState("1000");
   const [step, setStep] = useState("200");
-
-  const load = useCallback(async () => {
-    try {
-      const res = await guildFetch("/api/guild/battles");
-      if (res.ok) setState((await res.json()) as BattlesState);
-    } catch {
-      // Keep the last good state; the next event retries.
-    }
-  }, [guildFetch]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await guildFetch("/api/guild/battles");
-        if (!res.ok || cancelled) return;
-        setState((await res.json()) as BattlesState);
-      } catch {
-        // Transient failure — the next version bump retries.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [version, guildFetch]);
 
   const { act, busy, error } = useAct(load);
 

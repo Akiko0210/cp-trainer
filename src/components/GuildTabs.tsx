@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { DEFAULT_BOARD } from "./Leaderboard";
+import { usePreloadGuildData } from "./useGuildData";
 
 /*
   The guild's own sub-navigation.
@@ -26,12 +29,29 @@ const TABS: readonly { href: string; label: string; prefix?: boolean }[] = [
   { href: "/guild/battles", label: "Battle arena", prefix: true },
 ];
 
+/* What the tabs show. Champions is missing because the whole app already holds it. */
+const TAB_DATA = [
+  "/api/guild/duels",
+  "/api/guild/contests",
+  "/api/guild/battles",
+  DEFAULT_BOARD,
+];
+
 export default function GuildTabs({
   bootcamp = false,
 }: {
   bootcamp?: boolean;
 }) {
   const pathname = usePathname();
+  // The tab just clicked lights up before its page arrives.
+  const [clicked, setClicked] = useState<string | null>(null);
+  const [seen, setSeen] = useState(pathname);
+  if (seen !== pathname) {
+    setSeen(pathname);
+    setClicked(null);
+  }
+  const current = clicked ?? pathname;
+  usePreloadGuildData(TAB_DATA, !bootcamp);
 
   if (bootcamp) return null;
 
@@ -47,12 +67,15 @@ export default function GuildTabs({
         // Exact match only: /guild must not light up on /guild/duels. Only
         // the tab that owns nested pages matches by prefix.
         const active =
-          pathname === tab.href ||
-          (!!tab.prefix && pathname.startsWith(`${tab.href}/`));
+          current === tab.href ||
+          (!!tab.prefix && current.startsWith(`${tab.href}/`));
         return (
           <Link
             key={tab.href}
             href={tab.href}
+            // The whole page, not just its loading state, so a click has it already.
+            prefetch
+            onNavigate={() => setClicked(tab.href)}
             aria-current={active ? "page" : undefined}
             className={`shrink-0 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${
               active

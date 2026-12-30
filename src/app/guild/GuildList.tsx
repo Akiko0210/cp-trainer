@@ -6,7 +6,6 @@ import { Crest } from "@/components/guild-ui";
 import { GUILD_KINDS } from "@/lib/guild-kind";
 import type { GuildMembership } from "@/lib/guild-queries";
 import GuildDialog from "./GuildDialog";
-import LeaveGuild from "./LeaveGuild";
 import { openGuild } from "./open-guild";
 
 const ROLES = { leader: "Leader", officer: "Officer", member: "Member" } as const;
@@ -102,16 +101,6 @@ export default function GuildList({
                   {opening === guild.id ? "…" : "→"}
                 </span>
               </button>
-              {guild.kind === "icpc_bootcamp" && guild.id === activeId && (
-                <div className="mt-2 flex justify-end">
-                  <LeaveGuild
-                    guildId={guild.id}
-                    name={guild.name}
-                    isLeader={guild.my_role === "leader"}
-                    lastMember={guild.member_count === 1}
-                  />
-                </div>
-              )}
             </li>
           ))}
         </ul>

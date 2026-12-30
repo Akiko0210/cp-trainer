@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import GuildList from "../GuildList";
+import LeaveGuild from "../LeaveGuild";
 import MemberStandings from "../MemberStandings";
 import Bootcamp from "@/components/bootcamp/Bootcamp";
 import { getCamp } from "@/lib/bootcamp";
@@ -29,6 +30,7 @@ export default async function GuildHome() {
         guild={guild.id}
         user={user.id}
         initial={await getCamp(guild.id, user.id, null)}
+        leave={<LeaveGuild guild={guild} />}
       />
     );
   return <MemberStandings user={user} guild={guild} />;

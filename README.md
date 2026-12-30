@@ -34,9 +34,10 @@ Postgres).
 pnpm install
 pnpm db          # start Postgres 16 in Docker on :5488 (persistent volume)
 pnpm db:schema   # apply db/schema.sql to the Docker Postgres above
-pnpm db:migrate  # only for a database created before a schema change
-                 # (deploying? `DATABASE_URL=… pnpm db:deploy` does both, over
-                 #  the network, without needing psql installed)
+pnpm db:migrate  # only for a database created before a schema change; applies
+                 # the schema and whatever migrations it has not had yet
+                 # (deploying? `DATABASE_URL=… pnpm db:deploy` does the same to
+                 #  any database, without needing psql installed)
 pnpm seed        # topics + the full CF problemset
 pnpm seed:icpc   # ICPC contest sets from open.kattis.com (~6 min, polite crawl)
 pnpm dev:all     # worker (:8787) + Next app (:3000) together

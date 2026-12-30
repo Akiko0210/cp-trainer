@@ -158,6 +158,10 @@ The header, dashboard and live stream follow the current selection:
    topic or difficulty has too few problems left, the message names it and nothing is
    created.
 
+   Until a round starts, leaders and officers can **Reschedule** it or cancel it.
+   Rescheduling moves only the start: the length, problems and sprint registrations
+   stay, and later weekly repeats follow the new time.
+
    Entering any round, Kattis ones included, needs a linked Codeforces handle.
    For Codeforces, submit there. For Kattis, open a problem
    from the round and submit in that editor. Only round-bound jobs score.

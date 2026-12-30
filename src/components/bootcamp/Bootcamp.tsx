@@ -36,25 +36,39 @@ export function phase(r: Round, now: number) {
 }
 export function clock(time: number) {
   const seconds = Math.max(0, Math.ceil(time / 1000));
-  const unit = (n: number) => String(n).padStart(2, "0");
+  const unit = (n: number) => String(n % 60).padStart(2, "0");
   return (
     (seconds >= 86400 ? Math.floor(seconds / 86400) + "d " : "") +
     [
       Math.floor(seconds / 3600) % 24,
-      Math.floor(seconds / 60) % 60,
-      seconds % 60,
-    ]
-      .map(unit)
-      .join(":")
+      unit(Math.floor(seconds / 60)),
+      unit(seconds),
+    ].join(":")
   );
+}
+/*
+  When each server time reached this browser. A countdown can mount long after
+  its data arrived (switching tabs here, or going back to a cached page), and
+  counting from the mount would show time that has already passed.
+*/
+const arrivals = new Map<number, number>();
+function arrived(now: number) {
+  const at = arrivals.get(now) ?? Date.now();
+  arrivals.set(now, at);
+  return at;
 }
 function Countdown({ target, now }: { target: number; now: number }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
-    const start = Date.now();
-    const timer = setInterval(() => setElapsed(Date.now() - start), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    const start = arrived(now);
+    const tick = () => setElapsed(Date.now() - start);
+    const first = setTimeout(tick);
+    const timer = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [now]);
   return <span className="num text-lg">{clock(target - now - elapsed)}</span>;
 }
 function EntryNote({ entry }: { entry?: Entry }) {
@@ -120,30 +134,42 @@ export function Rounds({ data }: { data: CampData }) {
                             />
                           </p>
                         </div>
-                        {!mine && group === "Live" && r.mode !== "sprint" && (
-                          <span className="text-sm text-accent-dk">
-                            Open to join
-                          </span>
-                        )}
-                        {mine && (
-                          <span className="flex items-center gap-3 text-sm tabular-nums">
-                            {upcoming
-                              ? "Registered"
-                              : r.mode === "sprint"
-                                ? mine.firsts + " claims"
-                                : mine.solves + " / " + r.count + " solved"}
-                            {ranked && (
-                              <span
-                                title={"Rank " + mine.place}
-                                // Below third the badge has no fill of its own.
-                                className={mine.place > 3 ? "rounded-lg border border-line" : ""}
-                              >
-                                <span className="sr-only">Rank </span>
-                                <Medal rank={mine.place} />
+                        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+                          {!mine && group === "Live" && r.mode !== "sprint" && (
+                            <span className="text-accent-dk">Open to join</span>
+                          )}
+                          {mine && (
+                            <span className="flex items-center gap-3 tabular-nums">
+                              {upcoming
+                                ? "Registered"
+                                : r.mode === "sprint"
+                                  ? mine.firsts + " claims"
+                                  : mine.solves + " / " + r.count + " solved"}
+                              {ranked && (
+                                <span
+                                  title={"Rank " + mine.place}
+                                  // Below third the badge has no fill of its own.
+                                  className={mine.place > 3 ? "rounded-lg border border-line" : ""}
+                                >
+                                  <span className="sr-only">Rank </span>
+                                  <Medal rank={mine.place} />
+                                </span>
+                              )}
+                            </span>
+                          )}
+                          {group !== "Finished" && (
+                            <span className="whitespace-nowrap text-muted">
+                              {upcoming ? "Starts in" : "Ends in"}{" "}
+                              <span className="text-ink">
+                                <Countdown
+                                  key={data.now}
+                                  now={data.now}
+                                  target={+new Date(upcoming ? r.starts : r.ends)}
+                                />
                               </span>
-                            )}
-                          </span>
-                        )}
+                            </span>
+                          )}
+                        </div>
                       </Link>
                       {!upcoming && (
                         <Link
@@ -227,6 +253,15 @@ export default function Bootcamp({
         );
     }
   }, [endpoint, roundId]);
+  // Going back shows the page as it was, so bring an old copy up to date.
+  useEffect(() => {
+    if (Date.now() - arrived(initial.now) < 1000) return;
+    const timer = setTimeout(refresh);
+    return () => clearTimeout(timer);
+  }, [initial.now, refresh]);
+  useEffect(() => {
+    arrived(data.now);
+  }, [data.now]);
   useEffect(() => {
     if (previous.current === version) return;
     previous.current = version;

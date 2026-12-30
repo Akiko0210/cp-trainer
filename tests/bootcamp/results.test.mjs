@@ -198,10 +198,11 @@ describe("clocks", () => {
   });
 
   test("countdowns stop at zero and show days", () => {
-    assert.equal(clock(-5000), "00:00:00");
-    assert.equal(clock(1), "00:00:01");
-    assert.equal(clock(3661_000), "01:01:01");
-    assert.equal(clock(90061_000), "1d 01:01:01");
+    assert.equal(clock(-5000), "0:00:00");
+    assert.equal(clock(1), "0:00:01");
+    assert.equal(clock(3661_000), "1:01:01");
+    assert.equal(clock(23430_000), "6:30:30");
+    assert.equal(clock(90061_000), "1d 1:01:01");
   });
 
   test("elapsed time", () => {
@@ -284,6 +285,12 @@ describe("rounds list", () => {
     assert.match(show("marathon", { solves: 3 }), /3 \/ 60 solvedRank 2/);
     assert.match(show("icpc", { solves: 3 }, [at(-6), at(-1)]), /3 \/ 60 solvedRank 2/);
     assert.match(show("sprint", { solves: 5, firsts: 4 }), /4 claimsRank 2/);
+  });
+  test("counts down to the start, then to the end, and stops when finished", () => {
+    assert.match(show("marathon", null, [at(6.5), at(200)]), /Starts in 6:30:00$/);
+    assert.match(show("marathon", null, [at(102.5), at(200)]), /Starts in 4d 6:30:00$/);
+    assert.match(show("icpc", { solves: 3 }, [at(-1.75), at(3.25)]), /Rank 2Ends in 3:15:00Insights$/);
+    assert.doesNotMatch(show("icpc", { solves: 3 }, [at(-6), at(-1)]), /(Starts|Ends) in/);
   });
   test("shows no rank before you score, before the start, or for someone else's", () => {
     assert.doesNotMatch(show("marathon", {}), /Rank/);

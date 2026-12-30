@@ -176,8 +176,8 @@ The header, dashboard and live stream follow the current selection:
    first as *Received, judging…*. In a marathon this needs someone in the guild to
    have CP Trainer open; if you were the only one, it catches up when you come back.
    Otherwise solves arrive with the regular sync. **Sync submissions** checks at once.
-3. **Rounds** shows your solved count and current rank in each round. Open one to
-   see problems, standings and insights.
+3. **Rounds** shows your solved count and current rank in each round, and counts
+   down to when it starts or ends. Open one to see problems, standings and insights.
    A marathon has three topic cards and an **Overall** card. Overall adds
    the three solve counts and shows all 60 problems when selected. Each
    card lists the top three teams and highlights your team, showing it

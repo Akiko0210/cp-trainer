@@ -82,6 +82,63 @@ export type Command = (
   values?: Record<string, unknown>,
 ) => Promise<boolean>;
 
+/** A moment as a datetime-local input shows it, in the viewer's time zone. */
+function localInput(time: Date) {
+  return new Date(+time - time.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+}
+
+/** Moves a round that hasn't started. Everything else about it stays. */
+export function Reschedule({
+  round,
+  run,
+  close,
+}: {
+  round: Round;
+  run: Command;
+  close: () => void;
+}) {
+  return (
+    <form
+      className="mt-4 space-y-3 border-t border-line pt-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const start = String(new FormData(e.currentTarget).get("start"));
+        void run("reschedule", {
+          id: round.id,
+          start: new Date(start).toISOString(),
+        }).then((moved) => {
+          if (moved) close();
+        });
+      }}
+    >
+      <label className="block max-w-xs">
+        New start in your time zone
+        <input
+          required
+          autoFocus
+          type="datetime-local"
+          name="start"
+          className={field}
+          defaultValue={localInput(new Date(round.starts))}
+        />
+      </label>
+      <p className="text-xs text-muted">
+        The length and problems stay the same
+        {round.mode === "sprint" && ", and registered teams stay registered"}.
+        {round.repeat_weekly && " Later weekly repeats move with it."}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button className={action}>Save new time</button>
+        <button className={quiet} type="button" onClick={close}>
+          Close
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function Schedule({
   endpoint,
   run,
@@ -104,12 +161,7 @@ export function Schedule({
   const [archive, setArchive] = useState(false);
   const [range, setRange] = useState({ low: "", high: "" });
   const [publishing, setPublishing] = useState(false);
-  const [start] = useState(() => {
-    const d = new Date(Date.now() + 3600000);
-    return new Date(+d - d.getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 16);
-  });
+  const [start] = useState(() => localInput(new Date(Date.now() + 3600000)));
   return (
     <form
       className={box + " space-y-4"}

@@ -180,6 +180,54 @@ describe("scheduling", () => {
     assert.deepEqual([data.problems, data.players, data.runs], [[], [], []]);
   });
 
+  test("rescheduling moves a round and keeps its length, problems and entries", async () => {
+    const c = await camp();
+    const { captain } = await c.team();
+    const id = await c.round("sprint", { minutes: 90 });
+    await c.act(captain, "register", { id });
+    const [before, drawn] = [await roundRow(id), await problemsOf(id)];
+    const officer = await c.member({}, "officer");
+    for (const [who, hours] of [[c.leader, 72], [officer, 2]]) {
+      const start = inHours(hours);
+      // The id is what makes the API wake the worker.
+      assert.equal((await c.act(who, "reschedule", { id, start })).selected, id);
+      const { starts, hours: length, title, mode, repeat_weekly, cancelled } = await roundRow(id);
+      assert.equal(starts.toISOString(), start);
+      assert.equal(Number(length), 1.5);
+      assert.deepEqual({ ...before, title, mode, repeat_weekly, cancelled }, before);
+    }
+    assert.deepEqual(await problemsOf(id), drawn);
+    assert.deepEqual((await c.view(captain, id)).scores.map((s) => s.mine), [true]);
+  });
+
+  test("the next weekly repeat follows a rescheduled marathon", async () => {
+    const c = await camp();
+    const { topics } = await lanes(40);
+    const id = await c.round("marathon", { topics, repeat: true });
+    await c.act(c.leader, "reschedule", { id, start: inHours(50) });
+    await startAgo(id, 1);
+    await q("select camp_schedule_next($1)", [c.guild]);
+    const next = await one("select starts from camp_rounds where previous=$1", [id]);
+    assert.deepEqual(next.starts, (await roundRow(id)).ends);
+  });
+
+  test("only organizers can reschedule, to a future time, before the start", async () => {
+    const [c, other] = [await camp(), await camp()];
+    const id = await c.round("solo");
+    const { starts } = await roundRow(id);
+    const start = inHours(48);
+    await assert.rejects(c.act(await c.member(), "reschedule", { id, start }), /Only organizers/);
+    await assert.rejects(other.act(other.leader, "reschedule", { id, start }), /already started or was cancelled/);
+    for (const bad of [inHours(-1), "soon", undefined])
+      await assert.rejects(c.act(c.leader, "reschedule", { id, start: bad }), /future start/);
+    assert.deepEqual((await roundRow(id)).starts, starts);
+    await startAgo(id, 1);
+    await assert.rejects(c.act(c.leader, "reschedule", { id, start }), /already started/);
+    const gone = await c.round("solo");
+    await c.act(c.leader, "cancel", { id: gone });
+    await assert.rejects(c.act(c.leader, "reschedule", { id: gone, start }), /was cancelled/);
+  });
+
   test("a cancelled round disappears and cannot be entered", async () => {
     const c = await camp();
     const { captain: me } = await c.team();

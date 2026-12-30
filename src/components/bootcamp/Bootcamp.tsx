@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useGuildLive } from "../GuildLive";
 import type { CampData, Round } from "@/lib/bootcamp";
 import {
+  Reschedule,
   Schedule,
   Teams,
   action,
@@ -180,6 +181,7 @@ export default function Bootcamp({
   const router = useRouter();
   const params = useSearchParams();
   const [creating, setCreating] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [refreshError, setRefreshError] = useState("");
@@ -511,6 +513,11 @@ export default function Bootcamp({
                         : "Join or create a team to register."}
                     </p>
                   )}
+                  {admin && !moving && (
+                    <button className={quiet} onClick={() => setMoving(true)}>
+                      Reschedule
+                    </button>
+                  )}
                   {admin && (
                     <button
                       className={quiet}
@@ -525,6 +532,13 @@ export default function Bootcamp({
                     </button>
                   )}
                 </div>
+                {admin && moving && (
+                  <Reschedule
+                    round={round}
+                    run={run}
+                    close={() => setMoving(false)}
+                  />
+                )}
               </div>
               {sprint && (
                 <h2 className="font-medium">

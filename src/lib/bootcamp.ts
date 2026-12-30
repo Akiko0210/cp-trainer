@@ -198,6 +198,14 @@ function idOf(value: unknown) {
   check(id, "Select a valid team, member or round.");
   return id;
 }
+function startOf(value: unknown) {
+  const start = new Date(String(value));
+  check(
+    Number.isFinite(+start) && +start > Date.now(),
+    "Select a future start time.",
+  );
+  return start;
+}
 type Command = Record<string, unknown>;
 /** What an organizer asked for, checked before anything slow or stored happens. */
 function planRound(body: Command) {
@@ -209,11 +217,7 @@ function planRound(body: Command) {
       mode === "sprint",
     "Choose a competition format.",
   );
-  const start = new Date(String(body.start));
-  check(
-    Number.isFinite(+start) && +start > Date.now(),
-    "Select a future start time.",
-  );
+  const start = startOf(body.start);
   const topics = mode === "marathon" ? body.topics : ["mixed"];
   check(
     Array.isArray(topics) &&
@@ -520,6 +524,7 @@ async function change(
       return schedule(db, guild, user, plan!);
     case "register":
     case "unregister":
+    case "reschedule":
     case "cancel": {
       const {
         rows: [round],
@@ -527,7 +532,22 @@ async function change(
         "select * from camp_rounds where guild_id=$1 and id=$2 and not cancelled and starts>clock_timestamp() for update",
         [guild, idOf(body.id)],
       );
-      check(round, "Registration has closed.");
+      check(
+        round,
+        body.action === "reschedule"
+          ? "This round has already started or was cancelled."
+          : "Registration has closed.",
+      );
+      if (body.action === "reschedule") {
+        check(admin, "Only organizers can reschedule events.");
+        // The length, problems and registrations stay. A weekly repeat counts from the new end.
+        await db.query(
+          "update camp_rounds set starts=$2::timestamptz,ends=$2::timestamptz+(ends-starts) where id=$1",
+          [round.id, startOf(body.start)],
+        );
+        // Returned so the route wakes the worker, which sleeps until the start it last read.
+        return round.id as number;
+      }
       if (body.action === "cancel") {
         check(admin, "Only organizers can cancel events.");
         await db.query(

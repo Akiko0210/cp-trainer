@@ -31,15 +31,7 @@ export default async function MemberStandings({
         <StandingsSummary initial={standings} />
       </div>
       <Leaderboard meId={user.id} initial={{ standings, activity }} />
-
-      <div className="mt-10 border-t border-line pt-4">
-        <LeaveGuild
-          guildId={guild.id}
-          name={guild.name}
-          isLeader={guild.my_role === "leader"}
-          lastMember={guild.member_count === 1}
-        />
-      </div>
+      <LeaveGuild guild={guild} />
     </div>
   );
 }

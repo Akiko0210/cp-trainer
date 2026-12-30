@@ -117,8 +117,9 @@ handle. Someone without one is asked for it on the spot, and the invite carries 
 afterwards. Membership and role belong to the pair of guild and user.
 A member can join multiple guilds, and reusing an invite opens the existing
 membership. Clubs open on standings. Bootcamps open on team practice.
-The club activity links are hidden in Bootcamp. To leave an active Bootcamp,
-open **All guilds** and select **Leave** under its name.
+The club activity links are hidden in Bootcamp. To leave a guild, open it
+and select **Leave** at the bottom of its standings: **Standings** in a club,
+**League** in a Bootcamp. It says what will happen first.
 
 Use **All guilds** to switch guilds, join one or create one. Leaders and
 officers can reveal the code and copy the link with **Invite** at the top right.

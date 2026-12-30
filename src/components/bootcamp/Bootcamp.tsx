@@ -170,11 +170,14 @@ export default function Bootcamp({
   user,
   initial,
   roundId,
+  leave,
 }: {
   guild: number;
   user: number;
   initial: CampData;
   roundId?: number;
+  /** The link to leave the guild, shown under the League. */
+  leave?: React.ReactNode;
 }) {
   const [data, setData] = useState(initial);
   const router = useRouter();
@@ -578,7 +581,10 @@ export default function Bootcamp({
         ) : tab === "Duels" ? (
           <TeamDuels me={me.id} />
         ) : tab === "League" ? (
-          <League data={data} teamId={me.team} me={me.id} />
+          <>
+            <League data={data} teamId={me.team} me={me.id} />
+            {leave}
+          </>
         ) : (
           <Rounds data={data} />
         )}

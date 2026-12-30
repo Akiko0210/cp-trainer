@@ -538,6 +538,12 @@ a migration fails, the deploy fails and the version already live keeps serving.
 Preview builds skip this step, because they share production's `DATABASE_URL`.
 The build log shows the database host and each file applied.
 
+`db/schema.sql` runs first and holds the current definition of everything. Each
+new file in `db/migrations/` then runs once. A migration contains functions as
+they were when it was written, so `schema.sql` runs again after each one, in the
+same transaction. A change to a function must therefore be in `schema.sql`: a
+version that is only in a migration is replaced straight away.
+
 Three things it does not do:
 
 - **Back up the database.** Before pushing a migration that drops or rewrites
@@ -748,7 +754,8 @@ BOOTCAMP_TEST_ORIGIN=http://127.0.0.1:3368 worker/.venv/bin/python scripts/bootc
 scheduling, scoring, league points, team duels and the API against `DATABASE_URL`.
 `pnpm test:icpc` covers virtual contest scoring, the clock and late verdicts
 against the same database. Run the suites one after another, since they share it.
-`pnpm test:deploy` covers the Vercel build step, including a failed migration.
+`pnpm test:deploy` covers the Vercel build step, including a failed migration, and
+checks that a new or upgraded database ends up as `db/schema.sql` defines it.
 It creates and drops its own databases on the server in `DATABASE_URL`.
 `pnpm test:arena` covers who sees which submissions in a live race.
 `worker/test_look.py` covers the shared look at Codeforces: gaps, restarts, pace

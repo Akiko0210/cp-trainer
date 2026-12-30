@@ -108,6 +108,10 @@ Production builds on Vercel run the migrations (`scripts/vercel-build.mjs`), aft
 the build and against `DATABASE_URL`. Never let a preview build do it: previews
 share that URL.
 
+`db/schema.sql` always has the last word: `migrate.mjs` reapplies it after every
+migration, because old migrations contain old functions. Put a function or view
+change in `schema.sql`, never only in a migration.
+
 **Docs are part of the change.** [README.md](README.md) explains what the app
 does and why the numbers mean anything; [DEPLOY.md](DEPLOY.md) is the runbook.
 If behaviour moves, move them in the same commit.

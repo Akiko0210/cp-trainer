@@ -12,6 +12,11 @@
   given file shares one transaction: a migration that fails half way leaves
   nothing behind to reason about.
 
+  A migration holds the functions and views as they were when it was written, so
+  it puts old versions back. schema.sql therefore runs again after each one, in
+  the same transaction: nobody sees the old versions, and they can't be left
+  behind when a later migration fails.
+
   Production deploys on Vercel run this themselves (scripts/vercel-build.mjs).
 
   Usage:  DATABASE_URL=… node scripts/migrate.mjs
@@ -61,9 +66,11 @@ async function step(name, work) {
   }
 }
 
+const schema = readFileSync(join(root, "db/schema.sql"), "utf8");
+
 await step("schema.sql", async () => {
   console.log("· schema.sql");
-  await client.query(readFileSync(join(root, "db/schema.sql"), "utf8"));
+  await client.query(schema);
   await client.query(`
     create table if not exists schema_migrations (
       filename   text primary key,
@@ -88,6 +95,7 @@ for (const file of files) {
     }
     console.log(`· ${file}`);
     await client.query(readFileSync(join(dir, file), "utf8"));
+    await client.query(schema);
     await client.query("insert into schema_migrations (filename) values ($1)", [file]);
   });
 }

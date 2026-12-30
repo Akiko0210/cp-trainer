@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
@@ -86,6 +86,77 @@ test("a production deploy migrates, and the next one has nothing to do", async (
   const again = await deploy(root, production(url));
   assert.equal(again.code, 0, again.out);
   assert.match(again.out, /009_bootcamp\.sql \(already applied\)/);
+});
+
+/** Every function, view, trigger, column, constraint and index, as Postgres prints it. */
+const definitions = async (url) =>
+  (
+    await query(
+      url,
+      `with ours as (select oid from pg_namespace where nspname = 'public'),
+         rel as (select * from pg_class where relnamespace = (select oid from ours)
+           and relname not in ('schema_migrations', 'schema_migrations_pkey'))
+       select def from (
+         select pg_get_functiondef(oid) def from pg_proc where pronamespace = (select oid from ours)
+         union all select relname || ' view ' || pg_get_viewdef(oid) from rel where relkind = 'v'
+         union all select pg_get_triggerdef(t.oid) from pg_trigger t join rel on rel.oid = tgrelid
+           where not tgisinternal
+         union all select concat_ws(' ', relname, attname, format_type(atttypid, atttypmod),
+             attnotnull, pg_get_expr(adbin, adrelid))
+           from rel join pg_attribute a on attrelid = rel.oid and attnum > 0 and not attisdropped
+           left join pg_attrdef on adrelid = attrelid and adnum = attnum
+           where relkind in ('r', 'v')
+         union all select concat_ws(' ', relname, conname, pg_get_constraintdef(c.oid))
+           from pg_constraint c join rel on rel.oid = conrelid
+         union all select pg_get_indexdef(oid) from rel where relkind = 'i'
+       ) all_of_it order by def collate "C"`,
+    )
+  ).map((r) => r.def);
+
+/** What schema.sql alone defines, which every migrated database should match. */
+async function current() {
+  const url = await database();
+  await query(url, readFileSync(join(repo, "db/schema.sql"), "utf8"));
+  return definitions(url);
+}
+
+test("one deploy to an empty database leaves the current definitions", async () => {
+  const url = await database();
+  const result = await deploy(checkout(), production(url));
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(await definitions(url), await current());
+});
+
+test("an upgrade keeps its data and ends on the current definitions", async () => {
+  const url = await database();
+  const root = checkout();
+  assert.equal((await deploy(root, production(url))).code, 0);
+  // Back to before guild_memberships: the columns 008 moves, and 008 onwards still to run.
+  await query(
+    url,
+    `insert into users (id, display_name) values (7, 'Member');
+     insert into guilds (id, slug, name, invite_code) values (3, 'club', 'Club', 'club');
+     alter table users add guild_id bigint, add guild_role text, add guild_joined_at timestamptz;
+     update users set guild_id = 3, guild_role = 'leader', guild_joined_at = '2026-08-01Z';
+     delete from schema_migrations where filename >= '008'`,
+  );
+  const result = await deploy(root, production(url));
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(await query(url, "select guild_id, user_id, role from guild_memberships"), [
+    { guild_id: "3", user_id: "7", role: "leader" },
+  ]);
+  assert.deepEqual(await definitions(url), await current());
+});
+
+test("a later migration that fails doesn't leave old definitions behind", async () => {
+  const url = await database();
+  assert.equal((await deploy(checkout(), production(url))).code, 0);
+  await query(url, "delete from schema_migrations where filename >= '015'");
+  const bad = checkout({ migrations: { "999_bad.sql": "select * from no_such_table;" } });
+  const result = await deploy(bad, production(url));
+  assert.notEqual(result.code, 0);
+  assert.match(result.out, /999_bad\.sql failed/);
+  assert.deepEqual(await definitions(url), await current());
 });
 
 test("a failing migration fails the deploy and leaves nothing behind", async () => {

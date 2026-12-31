@@ -18,7 +18,6 @@ export default async function GuildHubLayout({
   if (!user) redirect("/signin");
   const guild = await getMyGuild(user.id);
   if (!guild) return children;
-  const canInvite = guild.my_role === "leader" || guild.my_role === "officer";
   return (
     <div className="pt-4">
       <GuildTabSync activeId={guild.id} />
@@ -27,7 +26,8 @@ export default async function GuildHubLayout({
         id={guild.id}
         name={guild.name}
         slug={guild.slug}
-        code={canInvite ? guild.invite_code : undefined}
+        code={guild.invite_code}
+        canRotate={guild.my_role === "leader" || guild.my_role === "officer"}
       />
       <GuildTabs bootcamp={guild.kind === "icpc_bootcamp"} />
       {children}

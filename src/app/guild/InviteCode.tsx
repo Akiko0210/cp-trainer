@@ -2,7 +2,15 @@
 
 import { useState } from "react";
 
-export default function InviteCode({ code: initial, guildId }: { code: string; guildId: number }) {
+export default function InviteCode({
+  code: initial,
+  guildId,
+  canRotate,
+}: {
+  code: string;
+  guildId: number;
+  canRotate: boolean;
+}) {
   const [code, setCode] = useState(initial);
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,14 +62,16 @@ export default function InviteCode({ code: initial, guildId }: { code: string; g
         >
           Copy link
         </button>
-        <button
-          onClick={rotate}
-          disabled={busy}
-          title="Replace the code — old ones stop working"
-          className="text-muted underline underline-offset-2 hover:text-ink disabled:opacity-50"
-        >
-          {busy ? "…" : "Rotate"}
-        </button>
+        {canRotate && (
+          <button
+            onClick={rotate}
+            disabled={busy}
+            title="Replace the code — old ones stop working"
+            className="text-muted underline underline-offset-2 hover:text-ink disabled:opacity-50"
+          >
+            {busy ? "…" : "Rotate"}
+          </button>
+        )}
       </div>
     </div>
   );

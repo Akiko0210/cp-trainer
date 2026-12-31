@@ -122,8 +122,9 @@ The club activity links are hidden in Bootcamp. To leave a guild, open it
 and select **Leave** at the bottom of its standings: **Standings** in a club,
 **League** in a Bootcamp. It says what will happen first.
 
-Use **All guilds** to switch guilds, join one or create one. Leaders and
-officers can reveal the code and copy the link with **Invite** at the top right.
+Use **All guilds** to switch guilds, join one or create one. Every member can
+see the code and copy the link with **Invite** at the top right. Only leaders and
+officers can replace the code, because that stops the links already shared.
 The header, dashboard and live stream follow the current selection:
 
 - **the header chip**, on every page — your rank, your crowns, live
@@ -136,9 +137,18 @@ The header, dashboard and live stream follow the current selection:
 ### ICPC Bootcamp
 
 1. Choose an **ICPC Bootcamp** in Guilds. Under **Teams**, create a team and
-   invite up to two members, or accept an invitation. A team is one to three
-   people. Pending invitations reserve seats for a week. Leaving transfers
-   captaincy by seniority. Each bootcamp has independent membership and teams.
+   invite up to two teammates, or accept an invitation. A team is one to three
+   people. Leaving transfers captaincy by seniority. Each bootcamp has independent
+   membership and teams.
+
+   Anyone on a team can invite, in two ways. **From the member list**, for someone in
+   the guild without a team: the invitation reserves a seat for a week, and anyone on the
+   team can withdraw it. **With a link or QR code**, for anyone: it signs them in,
+   asks for a Codeforces handle if they have none, then joins the guild and the team in one
+   step, or neither. Someone who stops partway opens the link again and carries on from
+   the step they had reached. A link doesn't reserve a seat. It works for seven days, or until the
+   team fills up, someone leaves the team, or a teammate replaces it. It stays ended if a
+   seat opens later.
 2. Leaders and officers use **New round** to schedule training. **Marathons and
    5-hour rounds need no registration.** Any team can start at any point before
    the end, and appears on the leaderboard with its first
@@ -288,7 +298,7 @@ join an empty guild through a valid invite becomes its leader.
 
 Sign-in is **GitHub OAuth** — a club tool has no business storing other
 people's passwords, and every competitive programmer already has an account.
-An invite link survives it: the target is carried through the OAuth round trip
+Guild and team invite links survive it: the target is carried through the OAuth round trip
 in a cookie, so someone who wasn't signed in lands back on the invite rather
 than on the dashboard.
 

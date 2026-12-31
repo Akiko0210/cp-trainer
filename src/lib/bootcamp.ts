@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { pool, q } from "./db";
 import { guildIdFrom } from "./guild-queries";
@@ -73,7 +74,7 @@ export async function getCamp(
   round: number | null,
   includeAssignments = false,
 ) {
-  const [members, teams, invitations, rounds, scores, assignments, history] =
+  const [members, teams, invitations, links, rounds, scores, assignments, history] =
     await Promise.all([
       q<Member>(
         `select u.id,coalesce(u.display_name,u.github_login,u.cf_handle,'Member '||u.id) name,
@@ -90,7 +91,13 @@ export async function getCamp(
       ),
       q<Invitation>(
         `select id,team_id team,user_id recipient,expires from camp_invites
-       where guild_id=$1 and (user_id=$2 or sender=$2) and expires>now()`,
+       where guild_id=$1 and expires>now() and (user_id=$2
+         or team_id=(select team_id from camp_seats where guild_id=$1 and user_id=$2))`,
+        [guild, user],
+      ),
+      q<{ code: string; expires: string }>(
+        `select l.code,l.expires from camp_team_links l join camp_seats s on s.team_id=l.team_id
+         where s.guild_id=$1 and s.user_id=$2 and l.expires>now()`,
         [guild, user],
       ),
       q<Round>(
@@ -166,6 +173,8 @@ export async function getCamp(
     members,
     teams,
     invitations,
+    /** The viewer's own team's invite link, while it works. */
+    link: links[0] ?? null,
     rounds,
     scores,
     assignments,
@@ -404,7 +413,7 @@ async function change(
       break;
     }
     case "invite": {
-      check(me.captain, "Only your captain can send invitations.");
+      check(me.team_id, "Join or create a team first.");
       const target = idOf(body.user);
       await db.query(
         "delete from camp_invites where team_id=$1 and expires<=now()",
@@ -420,6 +429,25 @@ async function change(
       check(rowCount, "Check the open seats and the member’s team status.");
       break;
     }
+    case "link": {
+      check(me.team_id, "Join or create a team first.");
+      const {
+        rows: [{ taken }],
+      } = await db.query(
+        `select (select count(*) from camp_seats where team_id=$1)
+          +(select count(*) from camp_invites where team_id=$1 and expires>now()) taken`,
+        [me.team_id],
+      );
+      check(taken < 3, "Your team has no open seats.");
+      // Two teammates asking at once share one link. `replace` stops the old one.
+      await db.query(
+        `insert into camp_team_links(team_id,code) values($1,$2)
+        on conflict(team_id) do update set code=excluded.code,expires=excluded.expires
+        where $3 or camp_team_links.expires<=now()`,
+        [me.team_id, randomBytes(16).toString("base64url"), body.replace === true],
+      );
+      break;
+    }
     case "accept":
     case "decline":
     case "withdraw": {
@@ -432,7 +460,7 @@ async function change(
       check(
         invite &&
           (body.action === "withdraw"
-            ? invite.sender === user
+            ? invite.team_id === me.team_id
             : invite.user_id === user),
         "This invitation is unavailable.",
       );

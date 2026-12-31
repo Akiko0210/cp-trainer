@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { one } from "@/lib/db";
 import { getOpenSession } from "@/lib/icpc-queries";
+import { kattisConnected, kattisJudging } from "@/lib/kattis";
 import { getCurrentUser } from "@/lib/queries";
 
 export async function GET() {
@@ -10,7 +11,8 @@ export async function GET() {
 }
 
 // Start a virtual contest over a set. One open session at a time (enforced by
-// a partial unique index, so a double-click can't create two).
+// a partial unique index, so a double-click can't create two). It needs a Kattis
+// key, except on a server that can't submit to Kattis for anyone.
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "No user yet." }, { status: 404 });
@@ -30,6 +32,18 @@ export async function POST(req: Request) {
     [setSlug],
   );
   if (!set) return NextResponse.json({ error: "Set not found." }, { status: 404 });
+  if (!(await kattisConnected(user.id))) {
+    const judging = await kattisJudging(user.id).catch(() => null);
+    if (judging !== false)
+      return NextResponse.json(
+        {
+          error: judging
+            ? "Connect your Kattis account to start this contest."
+            : "Couldn't check your Kattis account. Try again in a minute.",
+        },
+        { status: judging ? 409 : 503 },
+      );
+  }
 
   // Abandon any loose single-problem attempt so the contest board is clean.
   await one(

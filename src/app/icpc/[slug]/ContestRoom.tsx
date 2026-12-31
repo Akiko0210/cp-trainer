@@ -152,9 +152,7 @@ export default function ContestRoom({
             >
               <ByHand
                 marked={contest.by_hand.includes(problem.id)}
-                offer={
-                  !(account.enabled && account.connected) && mine.cells[problem.id]?.minute == null
-                }
+                offer={!account.enabled && mine.cells[problem.id]?.minute == null}
                 onChange={(action) => run(action, problem.id)}
               />
               <Runs

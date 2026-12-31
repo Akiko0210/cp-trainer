@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import CodePanel, { SPLIT } from "@/components/kattis/CodePanel";
 import ConnectDialog from "@/components/kattis/ConnectDialog";
+import { KattisWarning } from "@/components/kattis/ConnectKattis";
 import RunResult, { type RunView } from "@/components/kattis/RunResult";
 import { Statement } from "@/components/kattis/Statement";
 import { kattis, useKattisAccount, type Language, type Problem } from "@/components/kattis/api";
@@ -73,6 +74,14 @@ export default function Editor({
   const [run, setRun] = useState<RunView>();
   const [paused, setPaused] = useState(false);
   const { account, setAccount } = useKattisAccount();
+  // Playing a live round takes a key before the problem, not at the first submission.
+  // Submitting checks it again on the worker.
+  const [dismissed, setDismissed] = useState(false);
+  const locked =
+    !!problem?.round &&
+    Date.parse(problem.round.ends) > Date.parse(problem.round.now) &&
+    !!account?.enabled &&
+    (!account.connected || account.status === "Rejected");
   const storage = `kattis:${user}:${round}:${initial}`;
 
   const load = useCallback(
@@ -195,7 +204,13 @@ export default function Editor({
         </p>
       )}
       {problem?.round && <EventClock round={problem.round} />}
-      {problem && account && (
+      {locked && (
+        <KattisWarning onConnected={setAccount}>
+          This round is judged on Kattis. Connect your account to open{" "}
+          {problem.title}.
+        </KattisWarning>
+      )}
+      {problem && account && !locked && (
         <div className={SPLIT}>
           <Statement problem={problem} />
           {/* The statement scrolls with the page, so the editor stays beside it. */}
@@ -218,8 +233,14 @@ export default function Editor({
           </div>
         </div>
       )}
-      {connecting && (
-        <ConnectDialog onClose={() => setConnecting(false)} onConnected={setAccount} />
+      {(connecting || (locked && !dismissed)) && (
+        <ConnectDialog
+          onClose={() => {
+            setConnecting(false);
+            setDismissed(true);
+          }}
+          onConnected={setAccount}
+        />
       )}
     </div>
   );

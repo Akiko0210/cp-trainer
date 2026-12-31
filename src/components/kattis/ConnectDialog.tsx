@@ -15,12 +15,9 @@ const QUIET =
 export default function ConnectDialog({
   onClose,
   onConnected,
-  skip,
 }: {
   onClose: () => void;
   onConnected: (account: Account) => void;
-  /** A way past this step, where the thing behind it works without an account. */
-  skip?: { label: string; run: () => void };
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [text, setText] = useState("");
@@ -134,23 +131,9 @@ export default function ConnectDialog({
         </p>
 
         <div className="flex flex-wrap justify-end gap-2">
-          {skip ? (
-            <button
-              type="button"
-              disabled={busy}
-              className={QUIET}
-              onClick={() => {
-                dialogRef.current?.close();
-                skip.run();
-              }}
-            >
-              {skip.label}
-            </button>
-          ) : (
-            <button type="button" className={QUIET} onClick={() => dialogRef.current?.close()}>
-              Cancel
-            </button>
-          )}
+          <button type="button" className={QUIET} onClick={() => dialogRef.current?.close()}>
+            Cancel
+          </button>
           <button
             type="submit"
             disabled={busy || !text.trim()}

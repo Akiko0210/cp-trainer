@@ -113,6 +113,22 @@ describe("bootcamp API", () => {
     ]);
   });
 
+  test("a Codeforces contest is offered once all its problems are imported", async () => {
+    await q("delete from problem_catalog where source='cf' and contest_id=1949");
+    const add = (letter) =>
+      q("insert into problem_catalog(external_id,title,url,contest_id) values($1,$1,'https://x.test',1949)", ["1949" + letter]);
+    for (const letter of "ABCDEFGHIJ") await add(letter);
+    const c = await camp();
+    await signIn(c.leader);
+    const offered = async () =>
+      (await call(c.guild, { query: "&sets=1" })).json.filter((s) => s.name === "EUC 2024");
+    assert.deepEqual(await offered(), []);
+    await add("K");
+    const found = await offered();
+    assert.deepEqual(found, [{ id: "cf-1949", source: "cf", name: "EUC 2024" }]);
+    assert.deepEqual(sections(found), [], "it goes under Codeforces, not a Kattis heading");
+  });
+
   test("assignments can be left out of the payload", async () => {
     const c = await camp();
     await signIn(c.leader);

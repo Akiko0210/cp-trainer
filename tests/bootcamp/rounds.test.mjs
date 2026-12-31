@@ -161,6 +161,31 @@ describe("scheduling", () => {
     await assert.rejects(c.round("icpc", { set: set.id }), /not have enough/);
   });
 
+  test("a Codeforces contest uses its own problems in order", async () => {
+    const c = await camp();
+    // EUC 2025. No rating, so a random draw in another test can't pick these.
+    await q("delete from problem_catalog where source='cf' and contest_id=2068");
+    const ids = {};
+    for (const letter of "KJIHGFEDCBA")
+      ids[letter] = (await one(
+        "insert into problem_catalog(external_id,title,url,contest_id) values($1,$1,$2,2068) returning id",
+        ["2068" + letter, "https://codeforces.com/contest/2068/problem/" + letter],
+      )).id;
+    const order = [..."ABCDEFGHIJK"].map((letter) => ids[letter]);
+    // Trying a problem before doesn't remove it from a real contest.
+    await q("insert into submissions(user_id,problem_id,submitted_at,verdict,source,external_submission_id) values($1,$2,now(),'OK','cf_api',$3)", [c.leader, ids.A, Date.now()]);
+    const full = await c.round("icpc", { set: "cf-2068", low: 800, high: 1200 });
+    const row = await roundRow(full);
+    assert.equal(row.judge, "cf");
+    assert.equal(row.min_rating, null, "a real contest has no difficulty range");
+    assert.deepEqual(await problemsOf(full), order);
+    assert.deepEqual(await problemsOf(await c.round("sprint", { set: "cf-2068", count: 4 })), order.slice(0, 4));
+    await startAgo(full, 1);
+    assert.equal((await c.view(c.leader, full)).problems[1].url, "https://codeforces.com/contest/2068/problem/B");
+    await assert.rejects(c.round("sprint", { set: "cf-2068", count: 12 }), /EUC 2025 does not have enough/);
+    await assert.rejects(c.round("icpc", { set: "cf-1" }), /Select a valid/, "only listed contests");
+  });
+
   test("problems stay hidden from everyone until the start", async () => {
     const c = await camp();
     const id = await c.round("solo");

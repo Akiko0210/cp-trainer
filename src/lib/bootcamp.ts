@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { pool, q } from "./db";
+import { CF_CONTESTS, cfContestId } from "./cf-contests";
 import { guildIdFrom } from "./guild-queries";
 import { workerConfigured } from "./env";
 import { workerPost } from "./worker";
@@ -237,7 +238,9 @@ function planRound(body: Command) {
       ),
     "Choose three different topics.",
   );
-  const set = mode !== "marathon" && body.set ? idOf(body.set) : null;
+  const chosen = mode !== "marathon" && body.set ? body.set : null;
+  const contest = CF_CONTESTS.find((c) => cfContestId(c.contest) === chosen);
+  const set = chosen && !contest ? idOf(chosen) : null;
   const sprint = mode === "sprint";
   const count = Number(body.count);
   check(
@@ -250,9 +253,9 @@ function planRound(body: Command) {
     Number.isInteger(minutes) && minutes >= 1 && (!sprint || minutes <= 1440),
     "Choose a duration of 1–1440 minutes.",
   );
-  // Archive problems have no Codeforces rating to choose from.
+  // Only a random draw has a difficulty to choose. A real contest is used as it was.
   const [low, high] = [body.low, body.high].map((v) =>
-    set || v == null || v === "" ? null : Number(v),
+    chosen || v == null || v === "" ? null : Number(v),
   );
   check(
     [low, high].every((n) => n === null || (n >= 800 && n <= 3500 && n % 100 === 0)),
@@ -269,7 +272,7 @@ function planRound(body: Command) {
   return {
     name: nameOf(body.name),
     repeat: mode === "marathon" && body.repeat === true,
-    mode, start, topics, set, sprint, count, minutes, low, high,
+    mode, start, topics, set, contest, sprint, count, minutes, low, high,
   };
 }
 
@@ -294,7 +297,7 @@ async function schedule(
   user: number,
   plan: ReturnType<typeof planRound>,
 ) {
-  const { mode, set, sprint, count, topics } = plan;
+  const { mode, set, contest, sprint, count, topics } = plan;
   const {
     rows: [r],
   } = await db.query(
@@ -326,6 +329,18 @@ async function schedule(
     check(
       rowCount && (!sprint || rowCount === count),
       "This archive does not have enough problems.",
+    );
+  } else if (contest) {
+    const { rowCount } = await db.query(
+      `insert into camp_problems(round_id,problem_id,pos,topic)
+      select $1,id,row_number() over(order by external_id),'archive'
+      from problem_catalog where source='cf' and contest_id=$2
+      order by external_id limit $3`,
+      [r.id, contest.contest, sprint ? count : null],
+    );
+    check(
+      rowCount === (sprint ? count : contest.problems),
+      `${contest.name} does not have enough problems.`,
     );
   } else {
     await db.query("select camp_draw($1,$2,$3)", [
@@ -613,7 +628,7 @@ export async function updateCamp(guild: number, user: number, body: Command) {
     );
     check(organizer, "Only organizers can schedule events.");
     plan = planRound(body);
-    if (!plan.set) await refreshMembers(guild);
+    if (!plan.set && !plan.contest) await refreshMembers(guild);
   }
   const db = await pool.connect();
   try {

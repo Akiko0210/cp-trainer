@@ -79,11 +79,19 @@ export function difficulty({ low, high }: Round) {
         ? "Rated " + low + "+"
         : "Rated " + low + "–" + high;
 }
-type ContestSet = { id: number; name: string; level: string; region: string | null };
+type KattisSet = {
+  id: number;
+  source: "kattis";
+  name: string;
+  level: string;
+  region: string | null;
+};
+type ContestSet = KattisSet | { id: string; source: "cf"; name: string };
 /** Kattis contests under the heading each belongs to, in the order they arrive. */
 export function sections(sets: ContestSet[]) {
-  const found = new Map<string, ContestSet[]>();
+  const found = new Map<string, KattisSet[]>();
   for (const s of sets) {
+    if (s.source !== "kattis") continue;
     const level = "Kattis · " + (ICPC_LEVELS[s.level]?.label ?? s.level);
     const heading = s.level === "regional" ? `${level} · ${s.region ?? "Other"}` : level;
     found.set(heading, [...(found.get(heading) ?? []), s]);
@@ -279,6 +287,13 @@ export function Schedule({
             >
               <optgroup label="Codeforces">
                 <option value="">Random Codeforces draw</option>
+                {sets
+                  .filter((s) => s.source === "cf")
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
               </optgroup>
               {sections(sets).map(([heading, contests]) => (
                 <optgroup key={heading} label={heading}>
@@ -360,7 +375,9 @@ export function Schedule({
       )}
       <p className="text-xs text-muted">
         {archive
-          ? "Kattis uses the archive order. Each player needs a personal connection to submit."
+          ? source.startsWith("cf-")
+            ? "The problems keep their contest order and open on Codeforces. None are skipped, even ones a guild member has already submitted to."
+            : "Kattis uses the archive order. Each player needs a personal connection to submit."
           : `Problems get harder in even steps from the lowest to the highest difficulty${
               mode === "marathon" ? ", in each topic" : ""
             }. Leave both blank for a random mix. Anything a guild member has already submitted to is skipped.`}

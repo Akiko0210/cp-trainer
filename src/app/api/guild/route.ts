@@ -13,6 +13,7 @@ import {
   leaveGuild,
   type Guild,
 } from "@/lib/guild-queries";
+import { joinTeam } from "@/lib/team-links";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,13 @@ export async function POST(req: Request) {
     return "error" in result
       ? NextResponse.json(result, { status: result.unlinked ? 409 : 404 })
       : selectGuild(result);
+  }
+
+  // A team link's code: joins the guild and the team in one step.
+  if (typeof body.team === "string" && body.team) {
+    const result = await joinTeam(user.id, body.team);
+    if ("error" in result) return NextResponse.json(result, { status: 409 });
+    return selectGuild((await getGuildMembership(user.id, result.guild))!);
   }
 
   const name = typeof body.name === "string" ? body.name.trim() : "";

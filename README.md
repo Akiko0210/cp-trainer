@@ -154,8 +154,12 @@ The header, dashboard and live stream follow the current selection:
    climb, and weekly repeats keep the range. Leave both ends blank for a random mix.
 
    Any round except a marathon can use a real Kattis contest instead. **Problem
-   source** lists them under World Finals, Nationals (the North America
-   Championship and its Division Championships), Regionals and Qualifiers.
+   source** starts with the random Codeforces draw, the only choice that takes a
+   difficulty range. The Kattis contests follow by stage: World Finals,
+   Championships, Regionals in Europe, Asia and North America, then Qualifiers.
+   Championships sit between the regionals and the World Finals; today they are all
+   North American. How a team advances differs by region and has changed over the
+   years, so the headings give the stage, not a promise of a World Finals place.
 
    Publishing first brings every member's Codeforces submissions up to date, so it can
    take a few seconds. In a large guild it may ask you to try again in a minute. If a

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { GET, POST } from "../../src/app/api/guild/bootcamp/route.ts";
+import { sections } from "../../src/components/bootcamp/Controls.tsx";
 import { jar } from "../support/next-stubs.mjs";
 import { camp, inHours, pool, problems, q, uniq, user } from "../support/camp.mjs";
 
@@ -79,16 +80,37 @@ describe("bootcamp API", () => {
     assert.equal((await call(c.guild, { query: "&sets=1" })).status, 200);
   });
 
-  test("archive sets carry the level the form groups them by", async () => {
-    // Only confirmed names are offered, so this borrows a real one.
-    const slug = "ICPC World Finals 2020";
-    await q("delete from contest_sets where slug=$1", [slug]);
-    await q("insert into contest_sets(slug,name,level,url) values($1,'Finals','world-finals','https://x.test')", [slug]);
+  test("archive sets come by level, then regionals by region with each series together", async () => {
+    // Only confirmed names are offered, so these borrow real ones.
+    const sets = [
+      ["ICPC World Finals 2020", "world-finals", "Global", "World Finals", 2020],
+      ["2026 ICPC North America Championship", "championship", "North America", "NAC", 2026],
+      ["Northwestern Europe Regional Contest (NWERC) 2024", "regional", "Europe", "NWERC", 2024],
+      ["Northwestern Europe Contest (NWERC) 2008", "regional", "Europe", "NWERC", 2008],
+      ["ICPC/SWERC 2025", "regional", "Europe", "SWERC", 2025],
+      ["The 2019 ICPC Asia Danang Regional Contest", "regional", "Asia", "Vietnam", 2019],
+      ["Rocky Mountain Regional Programming Contest 2024", "regional", "North America", "Rocky Mountain", 2024],
+      ["2025 ICPC North America Qualifier", "qualifier", "North America", "NAQ", 2025],
+    ];
+    const names = sets.map(([name]) => name);
+    const clear = () => q("delete from contest_sets where slug=any($1)", [names]);
+    await clear();
+    for (const set of sets.toReversed())
+      await q("insert into contest_sets(slug,name,level,region,series,year,url) values($1,$1,$2,$3,$4,$5,'https://x.test')", set);
     const c = await camp();
     await signIn(c.leader);
     const { json } = await call(c.guild, { query: "&sets=1" });
-    await q("delete from contest_sets where slug=$1", [slug]);
-    assert.equal(json.find((s) => s.name === "Finals")?.level, "world-finals");
+    await clear();
+    const mine = json.filter((s) => names.includes(s.name));
+    assert.deepEqual(mine.map((s) => s.name), names);
+    assert.deepEqual(sections(mine).map(([heading, group]) => [heading, group.length]), [
+      ["Kattis · World Finals", 1],
+      ["Kattis · Championships", 1],
+      ["Kattis · Regionals · Europe", 3],
+      ["Kattis · Regionals · Asia", 1],
+      ["Kattis · Regionals · North America", 1],
+      ["Kattis · Qualifiers", 1],
+    ]);
   });
 
   test("assignments can be left out of the payload", async () => {

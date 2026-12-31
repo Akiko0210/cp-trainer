@@ -5,6 +5,7 @@ import { q } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { CampError, getCamp, updateCamp } from "@/lib/bootcamp";
 import { getGuildMembership, guildIdFrom } from "@/lib/guild-queries";
+import { LEVEL_ORDER } from "@/lib/taxonomy";
 
 // Publishing a Codeforces round waits while the worker checks every member.
 export const maxDuration = 60;
@@ -21,7 +22,14 @@ async function handle(req: Request) {
     if (guild.my_role === "member") return Response.json([], { status: 403 });
     return Response.json(
       await q(
-        "select id,name,level from offered_sets where source='kattis' order by year desc,name",
+        // Regionals are listed by region, each contest series together. The form
+        // starts a heading wherever the level or region changes.
+        `select id,name,level,region from offered_sets where source='kattis'
+         order by array_position($1::text[],level),
+                  case when level='regional' then array_position($2::text[],region) end,
+                  case when level='regional' then series end,
+                  year desc,name`,
+        [LEVEL_ORDER, ["Europe", "Asia", "North America"]],
       ),
     );
   }

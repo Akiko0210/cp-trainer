@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import type { CampData, Member, Round } from "@/lib/bootcamp";
-import { ICPC_LEVELS, LEVEL_ORDER } from "@/lib/taxonomy";
+import { ICPC_LEVELS } from "@/lib/taxonomy";
 
 export const box = "rounded-xl border border-line bg-card p-4 sm:p-5";
 export const action =
@@ -78,6 +78,17 @@ export function difficulty({ low, high }: Round) {
         ? "Rated " + low + "+"
         : "Rated " + low + "–" + high;
 }
+type ContestSet = { id: number; name: string; level: string; region: string | null };
+/** Kattis contests under the heading each belongs to, in the order they arrive. */
+export function sections(sets: ContestSet[]) {
+  const found = new Map<string, ContestSet[]>();
+  for (const s of sets) {
+    const level = "Kattis · " + (ICPC_LEVELS[s.level]?.label ?? s.level);
+    const heading = s.level === "regional" ? `${level} · ${s.region ?? "Other"}` : level;
+    found.set(heading, [...(found.get(heading) ?? []), s]);
+  }
+  return [...found];
+}
 export type Command = (
   action: string,
   values?: Record<string, unknown>,
@@ -149,7 +160,7 @@ export function Schedule({
   run: Command;
   close: () => void;
 }) {
-  const [sets, setSets] = useState<{ id: number; name: string; level: string }[]>([]);
+  const [sets, setSets] = useState<ContestSet[]>([]);
   useEffect(() => {
     const controller = new AbortController();
     void fetch(endpoint + "&sets=1", { signal: controller.signal })
@@ -265,24 +276,18 @@ export function Schedule({
               value={source}
               onChange={(e) => setSource(e.target.value)}
             >
-              <option value="">Codeforces · mixed draw</option>
-              {LEVEL_ORDER.map((level) => {
-                const group = sets.filter((s) => s.level === level);
-                return (
-                  !!group.length && (
-                    <optgroup
-                      key={level}
-                      label={level === "championship" ? "Nationals" : ICPC_LEVELS[level].label}
-                    >
-                      {group.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )
-                );
-              })}
+              <optgroup label="Codeforces">
+                <option value="">Random Codeforces draw</option>
+              </optgroup>
+              {sections(sets).map(([heading, contests]) => (
+                <optgroup key={heading} label={heading}>
+                  {contests.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
             </select>
           </label>
           {mode !== "sprint" && !archive && (

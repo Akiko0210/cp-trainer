@@ -23,6 +23,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Board, Standings } from "./Board";
 import { inOrder } from "./topic-standings";
 import { Medal } from "../guild-ui";
+import { PlatformMark } from "../contest-ui";
+import { ConnectKattis, KattisWarning, WarningIcon } from "../kattis/ConnectKattis";
 import { Insights } from "./SolveGraph";
 import { entryFor, type Entry } from "./entry";
 import TeamDuels from "./TeamDuels";
@@ -86,8 +88,29 @@ function EntryNote({ entry }: { entry?: Entry }) {
     </p>
   ) : null;
 }
+const judges = { cf: "Codeforces", kattis: "Kattis" };
+/** Only where no verdict shows: Codeforces' logo has a red bar, and red means WA. */
+function Judge({ judge }: { judge: Round["judge"] }) {
+  return (
+    <span className="inline-flex items-center gap-1 align-bottom font-medium text-ink">
+      <span aria-hidden>
+        <PlatformMark platform={judges[judge]} size={14} />
+      </span>
+      {judges[judge]}
+    </span>
+  );
+}
 const pathFor = (id: number) => "/guild/rounds/" + id;
-export function Rounds({ data }: { data: CampData }) {
+export function Rounds({
+  data,
+  keyless,
+  onConnected = () => {},
+}: {
+  data: CampData;
+  /** The viewer has no working Kattis key, and this server could take one. */
+  keyless?: boolean;
+  onConnected?: () => void;
+}) {
   if (!data.rounds.length)
     return <p className="py-10 text-center text-muted">No rounds scheduled.</p>;
   const results = new Map(
@@ -126,8 +149,8 @@ export function Rounds({ data }: { data: CampData }) {
                             </span>
                           </h3>
                           <p className="mt-1 text-xs text-muted">
-                            {formats[r.mode][0]} · {lasts(r)} ·{" "}
-                            {difficulty(r) && difficulty(r) + " · "}
+                            <Judge judge={r.judge} /> · {formats[r.mode][0]} ·{" "}
+                            {lasts(r)} · {difficulty(r) && difficulty(r) + " · "}
                             <LocalTime
                               iso={new Date(r.starts).toISOString()}
                               mode="dateTime"
@@ -171,6 +194,16 @@ export function Rounds({ data }: { data: CampData }) {
                           )}
                         </div>
                       </Link>
+                      {keyless && r.judge === "kattis" && group !== "Finished" && (
+                        <ConnectKattis
+                          aria-label={"Connect Kattis to play " + r.title}
+                          className="my-3 flex items-center gap-1.5 rounded-lg bg-accent-soft px-3 py-2 text-sm font-medium text-accent-dk hover:underline"
+                          onConnected={onConnected}
+                        >
+                          <WarningIcon />
+                          Connect Kattis to play
+                        </ConnectKattis>
+                      )}
                       {!upcoming && (
                         <Link
                           className="py-3 text-sm font-medium text-accent-dk hover:underline"
@@ -362,6 +395,14 @@ export default function Bootcamp({
   const solo = round?.mode === "solo";
   const sprint = round?.mode === "sprint";
   const entry = round && entryFor(data, round, user);
+  const keyless = !me.kattis && data.worker;
+  const needsKattis =
+    keyless && round?.judge === "kattis" && phase(round, data.now) !== "Finished";
+  // Teammates only: your own missing key has its own button.
+  const waiting =
+    sprint && round?.judge === "kattis" && team && !mine
+      ? data.members.filter((m) => m.team === team.id && m.id !== user && !m.kattis)
+      : [];
 
   const tabs = round
     ? ["Problems", "Standings", "Insights"]
@@ -435,6 +476,7 @@ export default function Bootcamp({
                         ? me.name
                         : team?.name)}
               </span>
+              {!upcoming && <span>· {judges[round.judge]}</span>}
               {!finished && !data.worker && <span>· Live sync offline</span>}
             </div>
           ) : (
@@ -500,7 +542,17 @@ export default function Bootcamp({
           {notice}
         </p>
       )}
-      {round && !upcoming && !creating && <EntryNote entry={entry} />}
+      {round &&
+        !upcoming &&
+        !creating &&
+        (needsKattis && entry?.playing ? (
+          <KattisWarning onConnected={refresh}>
+            This round is judged on Kattis. Connect your account to open the
+            problems.
+          </KattisWarning>
+        ) : (
+          <EntryNote entry={entry} />
+        ))}
       <fieldset
         disabled={busy}
         className="min-w-0 space-y-4 disabled:opacity-70"
@@ -522,7 +574,7 @@ export default function Bootcamp({
                   />{" "}
                   · {lasts(round)} · {round.count} problem{round.count === 1 ? "" : "s"} ·{" "}
                   {difficulty(round) && difficulty(round) + " · "}
-                  {round.judge === "cf" ? "Codeforces" : "Kattis"}
+                  <Judge judge={round.judge} />
                 </h2>
                 <p className="mt-1 text-muted">{formats[round.mode][2]}</p>
                 {!sprint && (
@@ -532,6 +584,21 @@ export default function Bootcamp({
                   </p>
                 )}
                 {!sprint && !entry?.playing && <EntryNote entry={entry} />}
+                {needsKattis && (
+                  <KattisWarning className="mt-3" onConnected={refresh}>
+                    {sprint && team
+                      ? "This round is judged on Kattis. Your team can’t register until you connect your account."
+                      : "This round is judged on Kattis. Connect your account now, so you can open the problems as soon as it starts."}
+                  </KattisWarning>
+                )}
+                {waiting.length > 0 && (
+                  <p className="mt-3">
+                    {waiting.map((m) => m.name).join(", ")} still{" "}
+                    {waiting.length === 1 ? "has" : "have"} to connect Kattis
+                    before {team!.name} can register. Each player adds their own
+                    account.
+                  </p>
+                )}
                 <div className="mt-4 flex flex-wrap items-center gap-2">
                   {!sprint ? null : me.captain ? (
                     <button
@@ -635,7 +702,7 @@ export default function Bootcamp({
             {leave}
           </>
         ) : (
-          <Rounds data={data} />
+          <Rounds data={data} keyless={keyless} onConnected={refresh} />
         )}
       </fieldset>
     </section>

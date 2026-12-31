@@ -14,13 +14,18 @@ export class WorkerOfflineError extends Error {
 
 export async function workerPost<T = Record<string, unknown>>(
   path: string,
+  body?: Record<string, unknown>,
 ): Promise<T> {
   let res: Response;
   try {
     const token = process.env.WORKER_TOKEN?.trim();
     res = await fetch(`${WORKER_URL}${path}`, {
       method: "POST",
-      headers: token ? { "X-Worker-Token": token } : undefined,
+      headers: {
+        ...(token && { "X-Worker-Token": token }),
+        ...(body && { "Content-Type": "application/json" }),
+      },
+      body: body && JSON.stringify(body),
     });
   } catch {
     throw new WorkerOfflineError();

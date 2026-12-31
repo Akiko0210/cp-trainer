@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { HintButton, HintPanel } from "@/components/Hint";
 import ConnectDialog from "@/components/kattis/ConnectDialog";
+import { WarningIcon } from "@/components/kattis/ConnectKattis";
 import { useKattisAccount } from "@/components/kattis/api";
 import Select from "@/components/Select";
 import { Toasts, useToasts } from "@/components/Toast";
@@ -44,7 +45,8 @@ export default function SetClient({
   const { toasts, push: showToast } = useToasts();
   const [tagging, setTagging] = useState<{ problem: number; attempt: number } | null>(null);
   const [hinting, setHinting] = useState<number | null>(null);
-  const [connecting, setConnecting] = useState(false);
+  // From the warning you only connect. From Start, the contest begins right after.
+  const [connecting, setConnecting] = useState<"only" | "start" | null>(null);
   const { account, setAccount } = useKattisAccount();
   const needsKattis =
     !!account?.enabled && (!account.connected || account.status === "Rejected");
@@ -146,7 +148,7 @@ export default function SetClient({
                 }))}
               />
               <button
-                onClick={() => (needsKattis ? setConnecting(true) : void startContest())}
+                onClick={() => (needsKattis ? setConnecting("start") : void startContest())}
                 disabled={busy || !account || otherContestRunning}
                 title={
                   otherContestRunning
@@ -163,10 +165,25 @@ export default function SetClient({
         <p className="mt-4 border-t border-line pt-3 text-sm text-muted">
           Read the problems, submit and see your verdicts here, with ICPC scoring.
           {account?.enabled && !needsKattis && ` You'll submit as ${account.username} on Kattis.`}
-          {needsKattis && " You'll connect your Kattis account first. It takes a minute."}
           {account && !account.enabled &&
             " Submitting isn't set up on this server, so you'd submit on Kattis and mark your solves here."}
         </p>
+        {needsKattis && (
+          <p className="mt-2 flex items-start gap-2 text-sm">
+            <span className="mt-0.5 text-accent-dk">
+              <WarningIcon />
+            </span>
+            <span>
+              A contest needs your Kattis account.{" "}
+              <button
+                className="font-medium text-accent-dk underline underline-offset-2"
+                onClick={() => setConnecting("only")}
+              >
+                Connect Kattis
+              </button>
+            </span>
+          </p>
+        )}
       </div>
 
       {children}
@@ -273,12 +290,11 @@ export default function SetClient({
 
       {connecting && (
         <ConnectDialog
-          onClose={() => setConnecting(false)}
+          onClose={() => setConnecting(null)}
           onConnected={(connected) => {
             setAccount(connected);
-            void startContest();
+            if (connecting === "start") void startContest();
           }}
-          skip={{ label: "Start without it", run: () => void startContest() }}
         />
       )}
       <Toasts items={toasts} />

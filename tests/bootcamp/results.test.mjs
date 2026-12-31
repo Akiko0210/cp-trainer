@@ -277,7 +277,7 @@ describe("round standings", () => {
 describe("rounds list", () => {
   const show = (mode, score, [starts, ends] = [at(-1), at(1)]) =>
     renderToStaticMarkup(createElement(Rounds, { data: {
-      now: NOW, rounds: [{ id: 1, title: "R", mode, count: 60, starts, ends }],
+      now: NOW, rounds: [{ id: 1, title: "R", mode, judge: "cf", count: 60, starts, ends }],
       scores: score ? [{ round_id: 1, mine: true, solves: 0, firsts: 0, place: 2, ...score }] : [],
     } })).replace(/<[^>]+>/g, "");
 
@@ -297,6 +297,21 @@ describe("rounds list", () => {
     assert.doesNotMatch(show("sprint", { solves: 5 }), /Rank/);
     assert.doesNotMatch(show("sprint", {}, [at(1), at(2)]), /Rank/);
     assert.doesNotMatch(show("marathon", { mine: false, solves: 3 }), /Rank/);
+  });
+  test("names each round's judge, and warns on a Kattis one you can still play without a key", () => {
+    const list = (judge, starts, ends, keyless = true) =>
+      renderToStaticMarkup(createElement(Rounds, { keyless, data: {
+        now: NOW, scores: [], rounds: [{ id: 1, title: "R", mode: "icpc", judge, count: 9, starts, ends }],
+      } }));
+    const warning = /aria-label="Connect Kattis to play R"/;
+    const text = (html) => html.replace(/<[^>]+>/g, "");
+    assert.match(text(list("cf", at(-1), at(4))), /Codeforces · ICPC team/);
+    assert.match(list("kattis", at(-1), at(4)), warning);
+    assert.match(list("kattis", at(1), at(6)), warning);
+    assert.match(text(list("kattis", at(-6), at(-1))), /Kattis · ICPC team/);
+    assert.doesNotMatch(list("kattis", at(-6), at(-1)), warning, "finished");
+    assert.doesNotMatch(list("kattis", at(-1), at(4), false), warning, "connected");
+    assert.doesNotMatch(list("cf", at(-1), at(4)), warning);
   });
 });
 

@@ -22,6 +22,14 @@ export async function user({ handle = uniq("cf_"), name = uniq("Member ") } = {}
   return row.id;
 }
 
+/** A saved Kattis key. The credentials are junk: only the worker ever reads them. */
+export const connectKattis = (id, status = "Verified") =>
+  q(
+    `insert into kattis_connections(user_id,credentials,status) values($1,'x',$2)
+     on conflict(user_id) do update set status=excluded.status`,
+    [id, status],
+  );
+
 export async function join(guild, id, role = "member", joined = "10 days") {
   await q(
     "insert into guild_memberships(guild_id,user_id,role,joined_at) values($1,$2,$3,now()-$4::interval)",

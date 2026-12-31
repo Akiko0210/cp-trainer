@@ -180,6 +180,13 @@ The header, dashboard and live stream follow the current selection:
    For Codeforces, submit there. For Kattis, open a problem
    from the round and submit in that editor. Only round-bound jobs score.
 
+   Every round names its judge. **A Kattis round also needs your Kattis account
+   connected** ([how](#icpc-practice-kattis)). Until it is, live and upcoming Kattis
+   rounds carry a warning with a **Connect Kattis** button, and once the round is live a
+   player can't open its problems. Spectators are never asked. A sprint is stricter: the
+   captain can't register until every teammate has connected, and the message names who
+   hasn't. Only they can add their own key.
+
    A team can grow during a marathon or 5-hour round. Each player counts from the
    moment they joined the team, up to three players per team per round. Someone who
    leaves still counts for that round, so leaving doesn't free a spot. In a sprint
@@ -663,9 +670,10 @@ you tried and didn't solve.
 **Connecting Kattis.** Starting a contest asks for it once, in two steps:
 download your key file (`.kattisrc`) from Kattis, then drop it in. The key is
 checked with Kattis before it is saved, stored encrypted, and removable under
-**Settings → Kattis account**. You can also start without it, submit on Kattis
-yourself and mark each solve by hand. The same editor opens any single problem
-from its URL. The operator sets one key to turn judging on, see
+**Settings → Kattis account**. A contest can't start without it, and solves in a
+contest can't be marked by hand. The exception is a server where Kattis judging
+isn't set up: nobody can connect there, so you submit on Kattis yourself and mark
+each solve. The same editor opens any single problem from its URL. The operator sets one key to turn judging on, see
 [setup](DEPLOY.md#bootcamp-and-open-kattis).
 
 CP Trainer does not scrape Kattis accounts or historical submissions. Solves

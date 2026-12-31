@@ -1,6 +1,9 @@
 /* One link takes anyone onto a team: new to the app, new to the guild, or already in it. */
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import TeamLink from "../../src/components/bootcamp/TeamLink.tsx";
 import { POST } from "../../src/app/api/guild/route.ts";
 import { GET as startGithub } from "../../src/app/api/auth/signin/route.ts";
 import { GET as finishGithub } from "../../src/app/api/auth/callback/route.ts";
@@ -280,6 +283,21 @@ describe("sharing a team link", () => {
     const { c, people } = await linked();
     const days = (new Date((await c.view(people[0])).link.expires) - Date.now()) / 86400_000;
     assert.ok(days > 6.9 && days <= 7, String(days));
+  });
+});
+
+describe("the invite dialog", () => {
+  test("first draws the same in the browser as on the server, with or without a link", () => {
+    for (const link of [null, { code: "abc", expires: new Date().toISOString() }]) {
+      const draw = () => renderToString(createElement(TeamLink, { team: "Alpha", link, run: async () => true }));
+      const server = draw();
+      globalThis.window = { location: { origin: "http://localhost" } };
+      try {
+        assert.equal(draw(), server);
+      } finally {
+        delete globalThis.window;
+      }
+    }
   });
 });
 

@@ -22,8 +22,10 @@ export default function TeamLink({
   const dialog = useRef<HTMLDialogElement>(null);
   const address = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
-  // Only shown after a click, so this never runs on the server.
-  const url = link && typeof window !== "undefined" && `${window.location.origin}/guild/team/${link.code}`;
+  // Read on the click that opens the dialog. The server doesn't know it, and the
+  // page must first draw the same there and here even when a link already exists.
+  const [origin, setOrigin] = useState("");
+  const url = link && origin && `${origin}/guild/team/${link.code}`;
 
   async function make(replace = false) {
     setCopied(false);
@@ -48,6 +50,7 @@ export default function TeamLink({
         type="button"
         className={action + " w-full"}
         onClick={() => {
+          setOrigin(window.location.origin);
           dialog.current?.showModal();
           if (!link) void make();
         }}

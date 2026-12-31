@@ -79,6 +79,18 @@ describe("bootcamp API", () => {
     assert.equal((await call(c.guild, { query: "&sets=1" })).status, 200);
   });
 
+  test("archive sets carry the level the form groups them by", async () => {
+    // Only confirmed names are offered, so this borrows a real one.
+    const slug = "ICPC World Finals 2020";
+    await q("delete from contest_sets where slug=$1", [slug]);
+    await q("insert into contest_sets(slug,name,level,url) values($1,'Finals','world-finals','https://x.test')", [slug]);
+    const c = await camp();
+    await signIn(c.leader);
+    const { json } = await call(c.guild, { query: "&sets=1" });
+    await q("delete from contest_sets where slug=$1", [slug]);
+    assert.equal(json.find((s) => s.name === "Finals")?.level, "world-finals");
+  });
+
   test("assignments can be left out of the payload", async () => {
     const c = await camp();
     await signIn(c.leader);

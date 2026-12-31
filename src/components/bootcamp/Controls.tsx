@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import type { CampData, Member, Round } from "@/lib/bootcamp";
+import { ICPC_LEVELS, LEVEL_ORDER } from "@/lib/taxonomy";
 
 export const box = "rounded-xl border border-line bg-card p-4 sm:p-5";
 export const action =
@@ -148,7 +149,7 @@ export function Schedule({
   run: Command;
   close: () => void;
 }) {
-  const [sets, setSets] = useState<{ id: number; name: string }[]>([]);
+  const [sets, setSets] = useState<{ id: number; name: string; level: string }[]>([]);
   useEffect(() => {
     const controller = new AbortController();
     void fetch(endpoint + "&sets=1", { signal: controller.signal })
@@ -158,7 +159,8 @@ export function Schedule({
     return () => controller.abort();
   }, [endpoint]);
   const [mode, setMode] = useState<Round["mode"]>("sprint");
-  const [archive, setArchive] = useState(false);
+  const [source, setSource] = useState("");
+  const archive = mode !== "marathon" && !!source;
   const [range, setRange] = useState({ low: "", high: "" });
   const [publishing, setPublishing] = useState(false);
   const [start] = useState(() => localInput(new Date(Date.now() + 3600000)));
@@ -195,10 +197,7 @@ export function Schedule({
             key={m}
             type="button"
             aria-pressed={m === mode}
-            onClick={() => {
-              setMode(m);
-              setArchive(false);
-            }}
+            onClick={() => setMode(m)}
             className={
               quiet +
               " text-left aria-pressed:border-accent aria-pressed:bg-accent-soft"
@@ -263,14 +262,27 @@ export function Schedule({
             <select
               className={field}
               name="set"
-              onChange={(e) => setArchive(!!e.target.value)}
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
             >
               <option value="">Codeforces · mixed draw</option>
-              {sets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  Kattis · {s.name}
-                </option>
-              ))}
+              {LEVEL_ORDER.map((level) => {
+                const group = sets.filter((s) => s.level === level);
+                return (
+                  !!group.length && (
+                    <optgroup
+                      key={level}
+                      label={level === "championship" ? "Nationals" : ICPC_LEVELS[level].label}
+                    >
+                      {group.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })}
             </select>
           </label>
           {mode !== "sprint" && !archive && (

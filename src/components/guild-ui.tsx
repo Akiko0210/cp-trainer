@@ -77,6 +77,8 @@ export function Avatar({
         alt=""
         width={size}
         height={size}
+        // Google can refuse to serve a picture to a page on another site.
+        referrerPolicy="no-referrer"
         className="shrink-0 rounded-full"
         style={style}
       />

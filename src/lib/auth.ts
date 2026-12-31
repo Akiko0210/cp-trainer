@@ -5,13 +5,12 @@ import { cache } from "react";
 import { one, q } from "./db";
 
 /*
-  GitHub OAuth + server-side sessions.
+  Who is signed in: accounts and server-side sessions.
 
-  Why GitHub and not passwords: this is a club tool, and storing other people's
-  password hashes is a liability with no upside when every competitive
-  programmer already has a GitHub account. Nothing secret about a member is
-  ever stored here — only their GitHub id, login and avatar. (Local testing can
-  turn on throwaway email and password accounts: see passwordSignInEnabled.)
+  People sign in with GitHub, Google (the round trip for both is in oauth.ts) or
+  a username and password (password.ts). One account can have all three. They are only ever
+  joined from Settings by someone already signed in, never by a matching email
+  address, because that could hand one person another's account.
 
   Sessions are an opaque random token in an HTTP-only cookie, with the row in
   Postgres as the source of truth so a session can be revoked server-side.
@@ -37,13 +36,13 @@ export function oauthConfigured(): boolean {
   return !!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET);
 }
 
-// Both are for testing in `next dev`. A production build can't turn them on.
+// For testing in `next dev`. A production build can't turn it on.
 export function localSignInEnabled(): boolean {
   return process.env.NODE_ENV === "development" && process.env.ENABLE_LOCAL_SIGNIN === "1";
 }
 
 export function passwordSignInEnabled(): boolean {
-  return process.env.NODE_ENV === "development" && process.env.ENABLE_PASSWORD_SIGNIN === "1";
+  return process.env.ENABLE_PASSWORD_SIGNIN === "1";
 }
 
 export function authorizeUrl(state: string, origin: string): string {
@@ -106,9 +105,9 @@ export async function upsertGithubUser(profile: {
   );
   if (!existing) {
     const orphan = await one<{ id: number; n: number }>(
-      // An email account belongs to whoever knows its password, so never adopt one.
+      // An account with another sign-in already belongs to someone, so never adopt one.
       `with local as (
-         select id, cf_handle from users u where github_id is null
+         select id, cf_handle from users u where github_id is null and google_id is null
            and not exists (select from password_logins p where p.user_id = u.id)
        )
        select id, (select count(*) from local)::int as n
@@ -152,7 +151,14 @@ export async function createSession(response: NextResponse, userId: number, user
   );
   // Sign-in is a good moment to take out the rubbish: expired rows are dead
   // weight and nothing else ever deletes them.
-  await q("delete from sessions where expires_at < now()");
+  await q(
+    `with old as (
+       select key from auth_limits where resets_at < now() for update skip locked
+     ), limits as (
+       delete from auth_limits l using old where l.key = old.key
+     )
+     delete from sessions where expires_at < now()`,
+  );
   response.cookies.set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -255,11 +261,14 @@ export class UnauthorizedError extends Error {
  * Sanitise a post-sign-in redirect target. Only same-site absolute paths are
  * allowed: an open redirect here would let an invite link that looks like ours
  * bounce a member straight out to somebody else's page after they authenticate.
- * `//evil.example` is a protocol-relative URL, hence the second check.
+ * `//evil.example` is a protocol-relative URL, and browsers read `/\evil.example`
+ * and a tab between the slashes the same way, so let the URL parser decide.
  */
 export function safeNext(value: string | null | undefined): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/";
-  return value;
+  if (!value?.startsWith("/") || !URL.canParse(value, "http://here.invalid")) return "/";
+  const url = new URL(value, "http://here.invalid");
+  const path = url.pathname + url.search + url.hash;
+  return url.origin === "http://here.invalid" && !path.startsWith("//") ? path : "/";
 }
 
 export function newInviteCode(): string {

@@ -4,13 +4,20 @@ import { redirect } from "next/navigation";
 import {
   getSessionUser,
   localSignInEnabled,
-  oauthConfigured,
   passwordSignInEnabled,
   safeNext,
 } from "@/lib/auth";
-import EmailForm from "./EmailForm";
+import { ProviderIcon } from "@/components/provider-icons";
+import { providerConfigured } from "@/lib/oauth";
+import PasswordForm from "./PasswordForm";
 
 export const dynamic = "force-dynamic";
+
+const ERRORS: Record<string, string> = {
+  state: "That sign-in attempt expired. Try again.",
+  cancelled: "Sign-in was cancelled.",
+  unconfigured: "That sign-in isn't available here.",
+};
 
 export default async function SignInPage({
   searchParams,
@@ -27,9 +34,10 @@ export default async function SignInPage({
   if (origin && (await headers()).get("host") !== new URL(origin).host) {
     redirect(`${new URL(origin).origin}/signin${next ? `?next=${encodeURIComponent(safeNext(next))}` : ""}`);
   }
-  const configured = oauthConfigured();
-  const [byEmail, asLocal] = [passwordSignInEnabled(), localSignInEnabled()];
+  const providers = (["github", "google"] as const).filter(providerConfigured);
+  const [byPassword, asLocal] = [passwordSignInEnabled(), localSignInEnabled()];
   const query = next ? `?next=${encodeURIComponent(safeNext(next))}` : "";
+  const ways = providers.length + (byPassword ? 1 : 0);
 
   return (
     <div className="mx-auto mt-20 max-w-md">
@@ -42,74 +50,77 @@ export default async function SignInPage({
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           Your training data is yours alone. Signing in is what makes a shared
-          club leaderboard possible
-          {byEmail ? "." : " — and it’s GitHub, so no password ever touches this app."}
+          club leaderboard possible.
         </p>
-
-        {configured ? (
-          <a
-            href={`/api/auth/signin${query}`}
-            className="mt-6 flex items-center justify-center gap-2.5 rounded-xl bg-ink px-4 py-3 text-[15px] font-medium text-page transition-opacity hover:opacity-90"
-          >
-            <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden>
-              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.07-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A7.995 7.995 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-            </svg>
-            Continue with GitHub
-          </a>
-        ) : (
-          <div className="mt-6 rounded-xl border border-line bg-page p-4 text-sm">
-            <p className="font-medium">GitHub sign-in needs to be configured</p>
-            <p className="mt-2 leading-relaxed text-muted">
-              Register an OAuth app at{" "}
-              <a
-                href="https://github.com/settings/developers"
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent underline underline-offset-2"
-              >
-                github.com/settings/developers
-              </a>{" "}
-              with <code className="num text-xs">/api/auth/callback</code> on this
-              server&apos;s origin. For local development, put the ID and secret in{" "}
-              <code className="num">.env.local</code>.
-            </p>
-            <pre className="num mt-3 overflow-x-auto rounded-lg bg-card-2 p-3 text-[11px] leading-relaxed">
-{`GITHUB_CLIENT_ID=...
-GITHUB_CLIENT_SECRET=...`}
-            </pre>
-          </div>
-        )}
-
-        {(byEmail || asLocal) && (
-          <div className="mt-6 space-y-4 border-t border-line pt-5">
-            <p className="text-xs text-muted">For testing on this computer</p>
-            {byEmail && <EmailForm next={safeNext(next)} />}
-            {asLocal && (
-              <form action={`/api/auth/local${query}`} method="post">
-                <button
-                  type="submit"
-                  className="w-full rounded-xl border border-line px-4 py-3 text-[15px] font-medium hover:bg-card-2"
-                >
-                  Continue as local user
-                </button>
-              </form>
-            )}
-          </div>
-        )}
 
         {error && (
           <p role="alert" className="mt-4 text-sm text-wa">
-            {error === "state"
-              ? "That sign-in attempt expired. Try again."
-              : error === "unconfigured"
-                ? "GitHub sign-in isn't configured yet."
-                : error}
+            {ERRORS[error] ?? "Sign-in failed. Try again."}
           </p>
+        )}
+
+        {providers.length > 0 && (
+          <div className="mt-6 space-y-3">
+            {providers.map((p) => (
+              <a
+                key={p}
+                href={`/api/auth/${p === "github" ? "signin" : "google"}${query}`}
+                className={
+                  "flex items-center justify-center gap-2.5 rounded-xl px-4 py-3 text-[15px] font-medium " +
+                  (p === "github"
+                    ? "bg-ink text-page transition-opacity hover:opacity-90"
+                    : "border border-line hover:bg-card-2")
+                }
+              >
+                <ProviderIcon provider={p} />
+                Continue with {p === "github" ? "GitHub" : "Google"}
+              </a>
+            ))}
+          </div>
+        )}
+
+        {byPassword && (
+          <div className={providers.length > 0 ? "mt-6 border-t border-line pt-5" : "mt-6"}>
+            <PasswordForm next={safeNext(next)} others={providers.length > 0} />
+          </div>
+        )}
+
+        {ways > 1 && (
+          <p className="mt-5 text-xs leading-relaxed text-muted">
+            Been here before? Sign in the same way as last time. A different way
+            starts a new account, unless you connected it in Settings.
+          </p>
+        )}
+
+        {ways === 0 && (
+          <div className="mt-6 rounded-xl border border-line bg-page p-4 text-sm">
+            <p className="font-medium">Sign-in needs to be configured</p>
+            <p className="mt-2 leading-relaxed text-muted">
+              Set up GitHub, Google or passwords as described under Auth in the
+              README. For local development, the settings go in{" "}
+              <code className="num">.env.local</code>.
+            </p>
+          </div>
+        )}
+
+        {asLocal && (
+          <div className="mt-6 space-y-4 border-t border-line pt-5">
+            <p className="text-xs text-muted">For testing on this computer</p>
+            <form action={`/api/auth/local${query}`} method="post">
+              <button
+                type="submit"
+                className="w-full rounded-xl border border-line px-4 py-3 text-[15px] font-medium hover:bg-card-2"
+              >
+                Continue as local user
+              </button>
+            </form>
+          </div>
         )}
       </div>
 
       <p className="mt-4 text-center text-xs text-muted">
-        {!byEmail && "Only your GitHub name, avatar and login are stored. "}
+        {providers.length > 0 &&
+          `From ${providers.length > 1 ? "GitHub or Google" : providers[0] === "github" ? "GitHub" : "Google"} we store only your name, email, picture and account ID. `}
         <Link href="/" className="underline underline-offset-2">
           Back
         </Link>

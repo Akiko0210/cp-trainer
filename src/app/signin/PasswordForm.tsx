@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 
-const INPUT = "mt-1 w-full rounded-xl border border-line bg-page px-3 py-2.5 text-sm";
+const INPUT = "mt-1 w-full rounded-xl border border-line bg-page px-3 py-2.5 text-sm text-ink";
 
-export default function EmailForm({ next }: { next: string }) {
+export default function PasswordForm({ next, others }: { next: string; others: boolean }) {
   const [create, setCreate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -18,7 +18,7 @@ export default function EmailForm({ next }: { next: string }) {
     const res = await fetch("/api/auth/password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: form.get("email"), password: form.get("password"), create }),
+      body: JSON.stringify({ username: form.get("username"), password: form.get("password"), create }),
     }).catch(() => null);
     // A full load, so nothing rendered for a signed-out visitor is reused.
     if (res?.ok) return window.location.assign(next);
@@ -30,8 +30,22 @@ export default function EmailForm({ next }: { next: string }) {
   return (
     <form onSubmit={submit} className="space-y-3">
       <label className="block text-xs text-muted">
-        Email
-        <input name="email" type="email" required autoComplete="username" className={`${INPUT} text-ink`} />
+        Username
+        <input
+          name="username"
+          required
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          className={INPUT}
+          // Older test accounts have an email here, so only new ones are checked.
+          {...(create && {
+            minLength: 3,
+            maxLength: 20,
+            pattern: "[A-Za-z0-9_\\-]+",
+            title: "Letters, numbers, - and _",
+          })}
+        />
       </label>
       <label className="block text-xs text-muted">
         Password
@@ -42,9 +56,15 @@ export default function EmailForm({ next }: { next: string }) {
           minLength={8}
           maxLength={200}
           autoComplete={create ? "new-password" : "current-password"}
-          className={`${INPUT} text-ink`}
+          className={INPUT}
         />
       </label>
+      {create && (
+        <p className="text-xs leading-relaxed text-muted">
+          Keep your password safe: it can&apos;t be reset.
+          {others && " Once you're in, connect another sign-in from Settings so you always have a way back."}
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-wa">
           {error}

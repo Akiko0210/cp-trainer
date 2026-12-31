@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
   Cookie-only on purpose: a device token must never be able to mint another
   device token, or a leaked one would be permanent. Only a real browser
-  session, which required GitHub, can hand out a new one.
+  session, which required signing in, can hand out a new one.
 
   The token is shown exactly once. There's nowhere to look it up afterwards
   because only its owner should ever have held it.

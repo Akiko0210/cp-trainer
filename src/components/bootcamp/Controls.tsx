@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import type { CampData, Member, Round } from "@/lib/bootcamp";
 import { ICPC_LEVELS, LEVEL_ORDER } from "@/lib/taxonomy";
+import TeamLink from "./TeamLink";
 
 export const box = "rounded-xl border border-line bg-card p-4 sm:p-5";
 export const action =
@@ -427,8 +428,8 @@ export function Teams({
           </label>
           <button className={action}>Create team</button>
           <p className="w-full text-xs text-muted">
-            Play alone or invite up to two guild members as captain. Joining or creating a team
-            closes other invitations in this guild.
+            Play alone or invite up to two teammates, even if they aren’t in the guild yet. Joining
+            or creating a team closes other invitations in this guild.
           </p>
         </form>
       )}
@@ -467,7 +468,7 @@ export function Teams({
                     )}
                   </div>
                 ))}
-                {mine && me.captain && roster.length < 3 && (
+                {mine && roster.length < 3 && (
                   <div className="my-3 space-y-2">
                     {pending.map((i) => (
                       <div
@@ -486,6 +487,8 @@ export function Teams({
                     ))}
                     {roster.length + pending.length < 3 && (
                       <>
+                        <TeamLink team={t.name} link={data.link} run={run} />
+                        <p className="pt-2 text-xs text-muted">Or invite someone in this guild:</p>
                         <input
                           className={field}
                           type="search"
@@ -517,15 +520,14 @@ export function Teams({
                             ))}
                           {!members.length && (
                             <p className="text-muted">
-                              No free members yet. Share the guild invite with
-                              your teammates.
+                              Everyone here already has a team or an invitation.
                             </p>
                           )}
                         </div>
                       </>
                     )}
                     <p className="text-xs text-muted">
-                      Invitations reserve a seat for seven days.
+                      Invitations to guild members reserve a seat for seven days. A link doesn’t.
                     </p>
                   </div>
                 )}

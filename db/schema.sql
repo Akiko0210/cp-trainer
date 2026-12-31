@@ -1283,6 +1283,13 @@ create table if not exists camp_invites (
   foreign key(guild_id,team_id) references camp_teams(guild_id,id) on delete cascade,
   foreign key(guild_id,user_id) references guild_memberships on delete cascade
 );
+-- One link per team that adds whoever opens it to the guild and the team. An
+-- ended link keeps its row, so its page can still say which team it was for.
+create table if not exists camp_team_links (
+  team_id bigint primary key references camp_teams on delete cascade,
+  code text unique not null,
+  expires timestamptz not null default now()+interval '7 days'
+);
 create table if not exists camp_rounds (
   id bigserial primary key,
   guild_id bigint not null references guilds on delete cascade,
@@ -1369,6 +1376,7 @@ create index if not exists camp_scoring on camp_attempts(round_id,entry_id,probl
 create or replace function camp_departure() returns trigger language plpgsql as $$
 begin
   delete from camp_invites where team_id=old.team_id;
+  update camp_team_links set expires='-infinity' where team_id=old.team_id;
   delete from camp_entries e using camp_rounds r where e.team_id=old.team_id
     and r.id=e.round_id and r.starts>now();
   update camp_teams set archived=true where id=old.team_id
@@ -1377,6 +1385,17 @@ begin
 end $$;
 drop trigger if exists camp_departure on camp_seats;
 create trigger camp_departure after delete on camp_seats for each row execute function camp_departure();
+
+-- A full team's link ends for good, however the last seat was filled. A seat
+-- that opens later needs a new link.
+create or replace function camp_team_filled() returns trigger language plpgsql as $$
+begin
+  update camp_team_links set expires='-infinity' where team_id=new.team_id
+    and (select count(*) from camp_seats where team_id=new.team_id)>=3;
+  return new;
+end $$;
+drop trigger if exists camp_team_filled on camp_seats;
+create trigger camp_team_filled after insert on camp_seats for each row execute function camp_team_filled();
 
 create or replace function camp_leave_guild() returns trigger language plpgsql as $$
 begin

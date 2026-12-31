@@ -62,7 +62,10 @@ export default async function JoinPage({
             )}
 
             {user.cf_handle || guild.my_role !== null ? (
-              <JoinButton code={code} isMember={guild.my_role !== null} />
+              <JoinButton
+                invite={{ code }}
+                label={guild.my_role !== null ? "Open guild" : "Join guild"}
+              />
             ) : (
               // Linking refreshes this page, so the invite is still here after.
               <div className="mt-4 border-t border-line pt-4">

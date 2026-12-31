@@ -57,18 +57,18 @@ describe("creating a team", () => {
 });
 
 describe("invitations", () => {
-  test("only the captain invites, and only free members of this bootcamp", async () => {
+  test("anyone on a team invites, and only free members of this bootcamp", async () => {
     const c = await camp();
     const [captain, friend, busy] = [await c.member(), await c.member(), await c.member()];
     const outsider = await user();
-    await assert.rejects(c.act(captain, "invite", { user: friend }), /Only your captain/);
+    await assert.rejects(c.act(captain, "invite", { user: friend }), /Join or create a team/);
     await c.act(captain, "create", { name: "Alpha" });
     await c.act(busy, "create", { name: "Beta" });
     await assert.rejects(c.act(captain, "invite", { user: outsider }), /open seats/);
     await assert.rejects(c.act(captain, "invite", { user: busy }), /open seats/);
     await assert.rejects(c.act(captain, "invite", { user: "abc" }), /Select a valid/);
     await c.act(friend, "accept", { id: await c.invite(captain, friend) });
-    await assert.rejects(c.act(friend, "invite", { user: await c.member() }), /Only your captain/);
+    await c.act(friend, "invite", { user: await c.member() });
   });
 
   test("pending invitations reserve seats, and expired ones release them", async () => {
@@ -93,22 +93,25 @@ describe("invitations", () => {
     await assert.rejects(c.act(captain, "invite", { user: friend }), /already exists/);
   });
 
-  test("are visible to the sender and recipient only", async () => {
+  test("are visible to the team and the recipient only", async () => {
     const c = await camp();
     const [captain, friend, other] = [await c.member(), await c.member(), await c.member()];
     await c.act(captain, "create", { name: "Alpha" });
     await c.invite(captain, friend);
     assert.equal((await c.view(captain)).invitations.length, 1);
+    const mate = await c.member();
+    await c.act(mate, "accept", { id: await c.invite(captain, mate) });
+    assert.equal((await c.view(mate)).invitations.length, 1);
     assert.equal((await c.view(other)).invitations.length, 0);
     assert.equal((await c.view(c.leader)).invitations.length, 0);
   });
 
-  test("only the recipient accepts or declines, and only the sender withdraws", async () => {
+  test("only the recipient accepts or declines, and only the team withdraws", async () => {
     const c = await camp();
     const [captain, friend, other] = [await c.member(), await c.member(), await c.member()];
     await c.act(captain, "create", { name: "Alpha" });
     let id = await c.invite(captain, friend);
-    for (const [who, action] of [[other, "accept"], [other, "decline"], [captain, "accept"], [friend, "withdraw"]])
+    for (const [who, action] of [[other, "accept"], [other, "decline"], [captain, "accept"], [friend, "withdraw"], [other, "withdraw"]])
       await assert.rejects(c.act(who, action, { id }), /unavailable/, action);
     await c.act(friend, "decline", { id });
     id = await c.invite(captain, friend);

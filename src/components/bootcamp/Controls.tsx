@@ -52,6 +52,13 @@ const tags = [
   "implementation",
   "sortings",
 ];
+/** Contest levels, from the top. The keys are `contest_sets.level`. */
+const levels = {
+  "world-finals": "World Finals",
+  championship: "Nationals",
+  regional: "Regionals",
+  qualifier: "Qualifiers",
+};
 export function topic(tag: string) {
   return tag === "dp"
     ? "Dynamic programming"
@@ -148,7 +155,7 @@ export function Schedule({
   run: Command;
   close: () => void;
 }) {
-  const [sets, setSets] = useState<{ id: number; name: string }[]>([]);
+  const [sets, setSets] = useState<{ id: number; name: string; level: string }[]>([]);
   useEffect(() => {
     const controller = new AbortController();
     void fetch(endpoint + "&sets=1", { signal: controller.signal })
@@ -158,7 +165,9 @@ export function Schedule({
     return () => controller.abort();
   }, [endpoint]);
   const [mode, setMode] = useState<Round["mode"]>("sprint");
-  const [archive, setArchive] = useState(false);
+  const [level, setLevel] = useState("");
+  const [source, setSource] = useState("");
+  const archive = mode !== "marathon" && !!source;
   const [range, setRange] = useState({ low: "", high: "" });
   const [publishing, setPublishing] = useState(false);
   const [start] = useState(() => localInput(new Date(Date.now() + 3600000)));
@@ -195,10 +204,7 @@ export function Schedule({
             key={m}
             type="button"
             aria-pressed={m === mode}
-            onClick={() => {
-              setMode(m);
-              setArchive(false);
-            }}
+            onClick={() => setMode(m)}
             className={
               quiet +
               " text-left aria-pressed:border-accent aria-pressed:bg-accent-soft"
@@ -258,19 +264,43 @@ export function Schedule({
         </>
       ) : (
         <div className="flex flex-wrap gap-3">
-          <label className="min-w-0 flex-1">
+          <label>
+            Contest level
+            <select
+              className={field}
+              value={level}
+              onChange={(e) => {
+                const next = e.target.value;
+                setLevel(next);
+                // A contest the new level hides can't stay chosen.
+                if (next && sets.find((s) => String(s.id) === source)?.level !== next)
+                  setSource("");
+              }}
+            >
+              <option value="">All levels</option>
+              {Object.entries(levels).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="min-w-0 flex-1 basis-52">
             Problem source
             <select
               className={field}
               name="set"
-              onChange={(e) => setArchive(!!e.target.value)}
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
             >
               <option value="">Codeforces · mixed draw</option>
-              {sets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  Kattis · {s.name}
-                </option>
-              ))}
+              {sets
+                .filter((s) => !level || s.level === level)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    Kattis · {s.name}
+                  </option>
+                ))}
             </select>
           </label>
           {mode !== "sprint" && !archive && (

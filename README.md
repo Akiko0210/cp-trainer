@@ -153,9 +153,9 @@ The header, dashboard and live stream follow the current selection:
    1600, and four are 800, 1100, 1300 and 1600. In a marathon each topic has its own
    climb, and weekly repeats keep the range. Leave both ends blank for a random mix.
 
-   Any round except a marathon can use a real Kattis contest instead. **Contest
-   level** narrows the list to World Finals, Nationals (the North America
-   Championship and its Division Championships), Regionals or Qualifiers.
+   Any round except a marathon can use a real Kattis contest instead. **Problem
+   source** lists them under World Finals, Nationals (the North America
+   Championship and its Division Championships), Regionals and Qualifiers.
 
    Publishing first brings every member's Codeforces submissions up to date, so it can
    take a few seconds. In a large guild it may ask you to try again in a minute. If a

@@ -79,7 +79,7 @@ describe("bootcamp API", () => {
     assert.equal((await call(c.guild, { query: "&sets=1" })).status, 200);
   });
 
-  test("archive sets carry the level the form filters on", async () => {
+  test("archive sets carry the level the form groups them by", async () => {
     // Only confirmed names are offered, so this borrows a real one.
     const slug = "ICPC World Finals 2020";
     await q("delete from contest_sets where slug=$1", [slug]);

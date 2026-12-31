@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import type { CampData, Member, Round } from "@/lib/bootcamp";
+import { ICPC_LEVELS, LEVEL_ORDER } from "@/lib/taxonomy";
 
 export const box = "rounded-xl border border-line bg-card p-4 sm:p-5";
 export const action =
@@ -52,13 +53,6 @@ const tags = [
   "implementation",
   "sortings",
 ];
-/** Contest levels, from the top. The keys are `contest_sets.level`. */
-const levels = {
-  "world-finals": "World Finals",
-  championship: "Nationals",
-  regional: "Regionals",
-  qualifier: "Qualifiers",
-};
 export function topic(tag: string) {
   return tag === "dp"
     ? "Dynamic programming"
@@ -165,7 +159,6 @@ export function Schedule({
     return () => controller.abort();
   }, [endpoint]);
   const [mode, setMode] = useState<Round["mode"]>("sprint");
-  const [level, setLevel] = useState("");
   const [source, setSource] = useState("");
   const archive = mode !== "marathon" && !!source;
   const [range, setRange] = useState({ low: "", high: "" });
@@ -264,28 +257,7 @@ export function Schedule({
         </>
       ) : (
         <div className="flex flex-wrap gap-3">
-          <label>
-            Contest level
-            <select
-              className={field}
-              value={level}
-              onChange={(e) => {
-                const next = e.target.value;
-                setLevel(next);
-                // A contest the new level hides can't stay chosen.
-                if (next && sets.find((s) => String(s.id) === source)?.level !== next)
-                  setSource("");
-              }}
-            >
-              <option value="">All levels</option>
-              {Object.entries(levels).map(([key, name]) => (
-                <option key={key} value={key}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="min-w-0 flex-1 basis-52">
+          <label className="min-w-0 flex-1">
             Problem source
             <select
               className={field}
@@ -294,13 +266,23 @@ export function Schedule({
               onChange={(e) => setSource(e.target.value)}
             >
               <option value="">Codeforces · mixed draw</option>
-              {sets
-                .filter((s) => !level || s.level === level)
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    Kattis · {s.name}
-                  </option>
-                ))}
+              {LEVEL_ORDER.map((level) => {
+                const group = sets.filter((s) => s.level === level);
+                return (
+                  !!group.length && (
+                    <optgroup
+                      key={level}
+                      label={level === "championship" ? "Nationals" : ICPC_LEVELS[level].label}
+                    >
+                      {group.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })}
             </select>
           </label>
           {mode !== "sprint" && !archive && (

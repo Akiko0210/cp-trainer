@@ -4,6 +4,7 @@ Per run:
   1. Refresh the user's rating/rank from user.info.
   2. Pull new submissions since sync_state.last_synced_submission_id
      (full paginated history on first run); upsert problems + submissions.
+     Older ones that had no result yet are checked again on the same pages.
   3. Reconcile: attach submissions to attempts by (problem, time window) and
      derive time_to_first_submit_s / debug_time_s from judge timestamps —
      the judge wins on facts it records.
@@ -35,6 +36,16 @@ log = logging.getLogger("sync")
 _complete_to: dict[tuple[int, str], float] = {}
 # How far this machine's clock may run ahead of Codeforces'.
 CLOCK_SLACK_S = 60
+
+# A submission Codeforces hasn't judged: no verdict yet, or this one.
+UNJUDGED = (None, "TESTING")
+# An unjudged submission this old that Codeforces doesn't list is gone for good.
+# Younger, the two lists it appears on may simply not agree yet.
+GONE_AFTER_S = 3600
+
+# Users whose late verdicts the arena saved. Those sit behind the cursor, so
+# nothing else would tell the next sync to refit their mastery.
+refit_due: set[int] = set()
 
 PAGE_SIZE = 2000
 
@@ -226,6 +237,31 @@ def write_page(cur, user_id: int, subs: list[dict], topic_ids: dict) -> None:
         )
 
 
+def _unjudged(cur, user_id: int) -> dict[int, float]:
+    """Submissions we hold without a result -> when they were sent."""
+    cur.execute(
+        """
+        select external_submission_id as id, extract(epoch from submitted_at)::float8 as sent
+          from submissions
+         where user_id = %s and source = 'cf_api' and (verdict is null or verdict = 'TESTING')
+        """,
+        (user_id,),
+    )
+    return {r["id"]: r["sent"] for r in cur.fetchall()}
+
+
+def _drop_unjudged(cur, user_id: int, ids: list[int]) -> None:
+    """Forget submissions that will never get a result. Only ever unjudged ones."""
+    cur.execute(
+        """
+        delete from submissions
+         where user_id = %s and source = 'cf_api' and external_submission_id = any(%s)
+           and (verdict is null or verdict = 'TESTING')
+        """,
+        (user_id, ids),
+    )
+
+
 def _still_bound(cur, user_id: int, handle: str) -> bool:
     """Is `handle` still the one this user is bound to?
 
@@ -319,6 +355,15 @@ async def sync_user(conn: psycopg.Connection, user_id: int, quick: bool = False)
     except Exception as e:
         conn.rollback()
         with conn.cursor() as cur:
+            if (
+                isinstance(e, cf_api.CFError)
+                and "not found" in str(e).lower()
+                and _still_bound(cur, user_id, handle)
+            ):
+                # A renamed account: nobody can ask about these any more.
+                old = time.time() - GONE_AFTER_S
+                gone = [i for i, sent in _unjudged(cur, user_id).items() if sent < old]
+                _drop_unjudged(cur, user_id, gone)
             cur.execute(
                 """
                 update sync_state set status = 'error', message = %s, last_run_at = now()
@@ -360,8 +405,13 @@ async def _run(
 
     topic_ids = tag_topic_ids(conn)
 
+    with conn.cursor() as cur:
+        unjudged = _unjudged(cur, user_id)
+    conn.commit()
+
     asked_at = time.time()
     new_count = 0
+    late_count = 0
     max_seen = last_synced
     complete = False
     start = 1
@@ -371,13 +421,25 @@ async def _run(
             "user.status", handle=handle, **{"from": start, "count": count}
         )
 
-        fresh: list[dict] = []
-        reached_known = False
-        for s in subs:
-            if s["id"] <= last_synced:
-                reached_known = True
-                break
-            fresh.append(s)
+        fresh = [s for s in subs if s["id"] > last_synced]
+        reached_known = len(fresh) < len(subs)
+        # Behind the cursor, but saved before it was judged. The newest page is
+        # read anyway, and it reaches back 2,000 submissions.
+        late = [
+            s for s in subs
+            if s["id"] <= last_synced and s["id"] in unjudged
+            and s.get("verdict") not in UNJUDGED
+        ]
+        gone = []
+        if subs:
+            listed = {s["id"] for s in subs}
+            oldest = min(listed) if len(subs) == count else 0
+            gone = [
+                i for i, sent in unjudged.items()
+                if i >= oldest and i not in listed and sent < asked_at - GONE_AFTER_S
+            ]
+            # What is left is older than this page.
+            unjudged = {i: sent for i, sent in unjudged.items() if i < oldest}
 
         # Met data we already hold, or ran off the end of the account: from here
         # down, everything is mirrored. Until one of those is true we hold only
@@ -387,10 +449,13 @@ async def _run(
         with conn.cursor() as cur:
             if not _still_bound(cur, user_id, handle):
                 raise ValueError(f"{handle} was unlinked mid-sync; stopping")
-            if fresh:
-                write_page(cur, user_id, fresh, topic_ids)
+            if fresh or late:
+                write_page(cur, user_id, fresh + late, topic_ids)
                 new_count += len(fresh)
-                max_seen = max(max_seen, max(s["id"] for s in fresh))
+                late_count += len(late)
+                max_seen = max([max_seen, *(s["id"] for s in fresh)])
+            if gone:
+                _drop_unjudged(cur, user_id, gone)
             if complete and max_seen > last_synced:
                 _persist_cursor(cur, user_id, max_seen)
         conn.commit()
@@ -411,6 +476,8 @@ async def _run(
             raise ValueError(f"{handle} was unlinked mid-sync; stopping")
         refit = (
             new_count > 0
+            or late_count > 0
+            or user_id in refit_due
             or rating_changed
             or not prev_ok
             or _refit_needed(cur, user_id)
@@ -419,17 +486,20 @@ async def _run(
     if refit:
         reconcile_attempts(conn, user_id)
         topics_written = mastery.recompute_user(conn, user_id)
+        refit_due.discard(user_id)
     else:
         topics_written = 0
     log.info(
-        "sync user=%s new_submissions=%s topics=%s%s",
+        "sync user=%s new_submissions=%s late_results=%s topics=%s%s",
         user_id,
         new_count,
+        late_count,
         topics_written,
         "" if refit else " (refit skipped, nothing changed)",
     )
     return {
         "new_submissions": new_count,
+        "late_results": late_count,
         "topics_recomputed": topics_written,
         # What the cursor actually reads now, not the newest id seen — an
         # incomplete walk leaves it where it was.

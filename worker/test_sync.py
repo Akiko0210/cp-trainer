@@ -598,6 +598,99 @@ async def test_quick_leaves_cursor(conn, user_id: int) -> None:
     check("cursor at newest id", c["cursor"], 1120)
 
 
+async def test_late_results(conn, user_id: int) -> None:
+    """A submission mirrored while it was being judged sits behind the cursor.
+    Its result still has to arrive, and one Codeforces dropped has to go."""
+    print("\nresults that come late")
+
+    def account_now(verdict, drop=()):
+        subs = [s for s in account(6) if s["id"] not in drop]
+        for s in subs:
+            if s["id"] in (1005, 1006):
+                s["verdict"] = verdict
+        return subs
+
+    def stored() -> list:
+        with conn.cursor() as cur:
+            cur.execute(
+                "select external_submission_id as id, verdict from submissions"
+                " where user_id = %s and external_submission_id >= 1005 order by 1",
+                (user_id,),
+            )
+            got = [(r["id"], r["verdict"]) for r in cur.fetchall()]
+        conn.commit()
+        return got
+
+    async def run(subs, **kw):
+        fake = install(FakeCF(subs))
+        return await sync.sync_user(conn, user_id, **kw), fake.status_calls
+
+    with conn.cursor() as cur:
+        cur.execute("delete from submissions where user_id = %s", (user_id,))
+        cur.execute(
+            "update sync_state set last_synced_submission_id = 0"
+            " where user_id = %s and source = 'cf_api'",
+            (user_id,),
+        )
+    conn.commit()
+
+    await run(account_now(None))
+    check("saved unjudged", stored(), [(1005, None), (1006, None)])
+    check("cursor moved past them", counts(conn, user_id)["cursor"], 1006)
+
+    r, _ = await run(account_now("TESTING"))
+    check("still judging: nothing to do", (r["late_results"], r["topics_recomputed"]), (0, 0))
+
+    r, calls = await run(account_now("OK"))
+    check("both results arrive", stored(), [(1005, "OK"), (1006, "OK")])
+    check("counted as late, not new", (r["late_results"], r["new_submissions"]), (2, 0))
+    check_true("mastery refitted", r["topics_recomputed"] > 0)
+    check("no extra request", calls, 1)
+    r, _ = await run(account_now("OK"))
+    check("then idle again", (r["late_results"], r["topics_recomputed"]), (0, 0))
+
+    def unjudge(age: str) -> None:
+        with conn.cursor() as cur:
+            cur.execute(
+                "update submissions set verdict = null, submitted_at = now() - %s::interval"
+                " where user_id = %s and external_submission_id in (1005, 1006)",
+                (age, user_id),
+            )
+        conn.commit()
+
+    unjudge("1 minute")
+    await run(account_now("OK"), quick=True)
+    check("the quick check gets them too", stored(), [(1005, "OK"), (1006, "OK")])
+
+    unjudge("10 minutes")
+    await run(account_now("OK", drop=(1005,)))
+    check("missing but recent is kept", stored(), [(1005, None), (1006, "OK")])
+    unjudge("2 hours")
+    await run(account_now("OK", drop=(1005,)))
+    check("missing for good is dropped", stored(), [(1006, "OK")])
+    unjudge("2 hours")
+    await run([])
+    check("an empty answer drops nothing", stored(), [(1006, None)])
+
+    async def renamed(method, **_):
+        raise cf_api.CFError("handles: User with handle x not found")
+
+    cf_api.call = renamed
+    try:
+        await sync.sync_user(conn, user_id)
+    except cf_api.CFError:
+        pass
+    check("a renamed account stops waiting", stored(), [])
+    check_true("and keeps its history", counts(conn, user_id)["submissions"] >= 4)
+
+    # The arena saved a late result itself; only this tells the sync to refit.
+    await run(account(6))
+    sync.refit_due.add(user_id)
+    r, _ = await run(account(6))
+    check_true("refit after the arena's late result", r["topics_recomputed"] > 0)
+    check("once", sync.refit_due, set())
+
+
 async def test_unbind_mid_walk(conn, user_id: int) -> None:
     """Unbinding while a walk is in flight: the app purges the mirror, so the
     walk must stop rather than repopulate it with the old handle's rows or
@@ -690,6 +783,7 @@ async def main() -> int:
             await test_seed_problemset(conn)
             test_seeder_helpers(conn, user_id)
             await test_quick_leaves_cursor(conn, user_id)
+            await test_late_results(conn, user_id)
             await test_unbind_mid_walk(conn, user_id)
         finally:
             teardown(conn, user_id)

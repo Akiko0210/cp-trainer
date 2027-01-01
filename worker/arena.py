@@ -20,9 +20,13 @@ of consequence.
 
 The list can have a hole in it: the worker was down, or a huge contest pushed
 more than 1,000 submissions through between two looks. A racer whose time since
-the last look isn't covered is asked about directly, once. So is someone whose
-submission left the list before its verdict arrived. One person per look, so
-that looks keep going out.
+the last look isn't covered is asked about directly, once. One person per look,
+so that looks keep going out.
+
+When Codeforces judges slowly, a submission can leave the list before it has a
+verdict. Its author is then asked about directly once a minute until it has
+one. What is still unjudged is read back from the database with the roster, so
+a restart doesn't forget it. After a day the regular sync takes over.
 
 Dormancy is the design constraint, not an optimisation: a scale-to-zero
 database bills on "is anything connected". So no connection is held between
@@ -86,8 +90,8 @@ PAGE_SIZE = 100
 ROSTER_S = 60
 RETRY_S = 5.0
 MAX_RETRY_S = 60.0
-# Looks for a verdict that left the list before giving up. The mirror finds it.
-VERDICT_TRIES = 20
+# How often one person is asked about while a verdict is missing from the list.
+ASK_AGAIN_S = 60
 # A dormant loop re-evaluates at least this often, in case a poke was lost
 # (the worker was restarting while a battle was being created).
 MAX_PARK_S = 6 * 3600
@@ -123,6 +127,9 @@ class Roster:
     racing: bool = False
     next_wake: datetime | None = None
     players: list[Player] = field(default_factory=list)
+    # The players' submissions from the last day that have no verdict yet, as
+    # (user, submission) -> what is saved. The next look takes them over.
+    unjudged: dict[tuple[int, int], str | None] = field(default_factory=dict)
     # Guilds whose weekly marathon has started and has no next round yet.
     weekly: list[int] = field(default_factory=list)
 
@@ -135,8 +142,8 @@ class Memory:
     saved: dict[tuple[int, int], str | None] = field(default_factory=dict)
     # (user, handle) -> the time up to which nothing of theirs can be missing.
     covered: dict[tuple[int, str], float] = field(default_factory=dict)
-    # Left the list unjudged -> times asked about since. Next to ask comes first.
-    unjudged: dict[tuple[int, int], int] = field(default_factory=dict)
+    # Left the list unjudged -> when its author was last asked about.
+    unjudged: dict[tuple[int, int], float] = field(default_factory=dict)
 
 
 _memory = Memory()
@@ -196,7 +203,7 @@ async def _loop() -> None:
                 # Only now: a write that failed is found again by the next look.
                 for uid, subs in news.items():
                     for s in subs:
-                        _memory.saved[(uid, s["id"])] = s.get("verdict")
+                        _remember(uid, s)
             retry = RETRY_S
             # Interruptible: a poke ends it. The CF lock still meters every
             # call, so a hammered poke can't make this any faster.
@@ -209,6 +216,14 @@ async def _loop() -> None:
             await _wait(retry)
             retry = min(retry * 2, MAX_RETRY_S)
             roster = None
+
+
+def _remember(uid: int, s: dict) -> None:
+    """A submission as it now is in the database."""
+    key, verdict = (uid, s["id"]), s.get("verdict")
+    if _memory.saved.get(key, verdict) in sync.UNJUDGED and verdict not in sync.UNJUDGED:
+        sync.refit_due.add(uid)
+    _memory.saved[key] = verdict
 
 
 def _start_weekly(guilds: list[int]) -> None:
@@ -305,11 +320,15 @@ async def _look(roster: Roster) -> dict[int, list[dict]]:
             for uid in by_handle.get(m.get("handle", "").lower(), ()):
                 found[uid].append(s)
 
+    for key, verdict in roster.unjudged.items():
+        _memory.saved.setdefault(key, verdict)
+    roster.unjudged = {}
+
     listed = {(uid, s["id"]) for uid, subs in found.items() for s in subs}
     watched = set(found)
     for key in [k for k in _memory.saved if k not in listed]:
-        if key[0] in watched and _memory.saved[key] in (None, "TESTING"):
-            _memory.unjudged.setdefault(key, 0)
+        if key[0] in watched and _memory.saved[key] in sync.UNJUDGED:
+            _memory.unjudged.setdefault(key, float("-inf"))
         else:
             del _memory.saved[key]
             _memory.unjudged.pop(key, None)
@@ -325,12 +344,14 @@ async def _look(roster: Roster) -> dict[int, list[dict]]:
             _memory.covered[key] = newest
         elif p.since is not None or p.id in asked:
             direct.append(p)
-    waiting = next(
-        (k for k, tries in _memory.unjudged.items() if k[0] in watched and tries < VERDICT_TRIES),
-        None,
-    )
-    if waiting is not None:
-        direct += [p for p in roster.players if p.id == waiting[0]]
+    # Whoever was asked about longest ago, if that is a minute or more.
+    now = time.monotonic()
+    last: dict[int, float] = {}
+    for (uid, _), at in _memory.unjudged.items():
+        last[uid] = max(at, last.get(uid, at))
+    waiting = min(last, key=last.__getitem__, default=None)
+    if waiting is not None and last[waiting] <= now - ASK_AGAIN_S:
+        direct += [p for p in roster.players if p.id == waiting]
     direct.sort(key=lambda p: p.id not in asked)
 
     # One per look. A restart in the middle of a big contest leaves everybody to
@@ -352,12 +373,14 @@ async def _look(roster: Roster) -> dict[int, list[dict]]:
         _memory.covered[(p.id, p.handle.lower())] = newest
         direct.remove(p)
         for key in [k for k in _memory.unjudged if k[0] == p.id]:
-            tries = _memory.unjudged.pop(key) + 1
-            now = next((s for s in subs if s["id"] == key[1]), None)
-            if now is None:
+            s = next((s for s in subs if s["id"] == key[1]), None)
+            if s is not None and s.get("verdict") in sync.UNJUDGED:
+                _memory.unjudged[key] = now
+                continue
+            del _memory.unjudged[key]
+            if s is None:
+                # Not among their newest, or gone. The regular sync finds out.
                 del _memory.saved[key]
-            elif now.get("verdict") in (None, "TESTING"):
-                _memory.unjudged[key] = tries  # to the back of the line
     # Whoever is still to be asked about keeps their place.
     _first.difference_update(asked - {p.id for p in direct})
 
@@ -414,6 +437,7 @@ def _refresh(conn, viewers: set[int]) -> Roster:
     roster.weekly = weekly
     if roster.live:
         roster.players = _players(conn, viewers)
+        roster.unjudged = _unjudged(conn, roster.players)
     return roster
 
 
@@ -462,6 +486,19 @@ def _players(conn, viewers: set[int]) -> list[Player]:
             {"viewers": list(viewers)},
         )
         return [Player(r["id"], r["cf_handle"], r["since"]) for r in cur.fetchall()]
+
+
+def _unjudged(conn, players: list[Player]) -> dict[tuple[int, int], str | None]:
+    rows = conn.execute(
+        """
+        select user_id, external_submission_id as id, verdict from submissions
+         where user_id = any(%s) and source = 'cf_api'
+           and (verdict is null or verdict = 'TESTING')
+           and submitted_at > now() - interval '1 day'
+        """,
+        ([p.id for p in players],),
+    ).fetchall()
+    return {(r["user_id"], r["id"]): r["verdict"] for r in rows}
 
 
 def marathon_on(conn, user_id: int) -> bool:

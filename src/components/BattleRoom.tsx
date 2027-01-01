@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActionButton, BigClock, fmtDur, LoadingCard, useAct, useNow, useRaceFloor } from "./arena-ui";
+import { ActionButton, BigClock, fmtDur, LoadingCard, TimesUp, useAct, useNow, useRaceFloor } from "./arena-ui";
 import { Podium, RecordList, TierLadder, TierPill, MatchRow } from "./battle-ui";
 import { StatusPill } from "./BattlesPanel";
 import { useGuildFetch, useGuildLive, useLiveHold } from "./GuildLive";
@@ -18,6 +18,7 @@ import {
 import LocalTime from "./LocalTime";
 import { Toasts, useToasts } from "./Toast";
 import { Card, Empty, Label } from "./ui";
+import { BELL_GRACE_MS } from "@/lib/arena-rules";
 import type { Battle, BattleMatch, BattlePlayer } from "@/lib/battle-queries";
 
 /*
@@ -155,7 +156,7 @@ function Room({
   // match's deadline. The server's sweep is what flips the state.
   const startsMs = Date.parse(battle.starts_at);
   const endsMs = Date.parse(battle.ends_at);
-  const deadlineMs = myMatch ? Date.parse(myMatch.deadline_at) : null;
+  const deadlineMs = myMatch ? Date.parse(myMatch.deadline_at) + BELL_GRACE_MS : null;
   useEffect(() => {
     if (!running) return;
     const marks = [
@@ -171,6 +172,9 @@ function Room({
   }, [running, battle.status, startsMs, endsMs, deadlineMs, load]);
 
   const isHost = battle.host_id === meId;
+  const stuck = battle.matches.filter(
+    (m) => m.status === "active" && Date.parse(m.deadline_at) + BELL_GRACE_MS <= now,
+  ).length;
 
   return (
     <div className="space-y-4">
@@ -309,6 +313,28 @@ function Room({
               feed keep going.
             </div>
           )}
+          {isHost && stuck > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-card-2 px-4 py-2.5 text-sm">
+              <p className="min-w-0 flex-1 basis-64">
+                {stuck === 1
+                  ? "Time's up in 1 match, judging its last submission…"
+                  : `Time's up in ${stuck} matches, judging their last submissions…`}{" "}
+                <span className="text-muted">
+                  If you end the wait, an accepted solution wins. Otherwise it&apos;s a tie.
+                </span>
+              </p>
+              <ActionButton
+                tone="quiet"
+                disabled={busy}
+                onClick={() => {
+                  if (confirm("End the wait? Submissions still being judged won't count."))
+                    action("end_wait");
+                }}
+              >
+                End the wait
+              </ActionButton>
+            </div>
+          )}
           {myMatch && (
             <MyMatchCard
               battle={battle}
@@ -348,7 +374,7 @@ function Room({
               ) : (
                 <ul className="space-y-1">
                   {battle.matches.slice(0, 12).map((m) => (
-                    <MatchRow key={m.id} m={m} meId={meId} />
+                    <MatchRow key={m.id} m={m} meId={meId} now={now} />
                   ))}
                 </ul>
               )}
@@ -434,7 +460,11 @@ function MyMatchCard({
           </div>
           <TierPill battle={battle} tier={match.tier} />
         </div>
-        <BigClock ms={remaining} urgentUnderMs={3 * 60_000} />
+        {remaining > 0 ? (
+          <BigClock ms={remaining} urgentUnderMs={3 * 60_000} />
+        ) : (
+          <TimesUp attempts={battle.attempts} />
+        )}
       </div>
       <a
         href={match.problem_url ?? "#"}

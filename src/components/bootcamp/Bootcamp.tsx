@@ -17,6 +17,7 @@ import {
 } from "./Controls";
 import { League } from "./League";
 import { Manage } from "./Manage";
+import { endedJudging, isJudging } from "../arena-ui";
 import LocalTime from "../LocalTime";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -429,6 +430,8 @@ export default function Bootcamp({
       </p>
     );
   const finished = round && phase(round, data.now) === "Finished";
+  // Sent in time, no result yet. They still count, whenever it comes.
+  const judging = data.runs.filter((r) => !r.upsolve && isJudging(r.verdict)).length;
   const canSync =
     entry?.playing &&
     round?.judge === "cf" &&
@@ -446,9 +449,11 @@ export default function Bootcamp({
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-muted">
               {finished ? (
                 <span>
-                  {data.now < +new Date(round.ends) + 7200000
-                    ? "Provisional"
-                    : "Finished"}{" "}
+                  {judging > 0
+                    ? endedJudging(judging)
+                    : data.now < +new Date(round.ends) + 7200000
+                      ? "Provisional"
+                      : "Finished"}{" "}
                   ·{" "}
                   <LocalTime
                     iso={new Date(round.ends).toISOString()}

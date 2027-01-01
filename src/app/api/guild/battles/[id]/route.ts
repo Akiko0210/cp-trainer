@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import {
   battleById,
   cancelBattle,
+  endWait,
   forfeitMatch,
   joinBattle,
   leaveBattle,
@@ -21,7 +22,7 @@ export const dynamic = "force-dynamic";
   GET  -> one battle: roster, ladder, matches (problems hidden on matches the
           viewer isn't in until they end).
   POST { action: "join" | "leave" | "cancel" | "start" | "queue" | "unqueue"
-                 | "forfeit" }
+                 | "forfeit" | "end_wait" }
   Every action re-checks ownership and status in SQL — the id in the URL
   grants nothing by itself.
 */
@@ -79,6 +80,8 @@ export async function POST(
         return unqueueBattle(battleId, guild.id, user.id);
       case "forfeit":
         return forfeitMatch(battleId, guild.id, user.id);
+      case "end_wait":
+        return endWait(battleId, guild.id, user.id);
       default:
         return Promise.resolve({ error: "Unknown action." });
     }
@@ -88,7 +91,7 @@ export async function POST(
 
   // Anything that changes what the worker should be doing next — someone to
   // pair, a start to wait for or forget — wakes it. Best-effort, as always.
-  if (["cancel", "start", "queue", "unqueue", "forfeit"].includes(body.action)) {
+  if (["cancel", "start", "queue", "unqueue", "forfeit", "end_wait"].includes(body.action)) {
     await workerPost("/arena/poke").catch(() => {});
   }
   return NextResponse.json(result);

@@ -228,10 +228,13 @@ export function TierLadder({ battle, meId }: { battle: Battle; meId: number }) {
 }
 
 /** One line of a match's story, from the viewer's side of it. */
-export function matchResult(m: BattleMatch, meId: number): string {
+export function matchResult(m: BattleMatch, meId: number, now?: number): string {
   const inIt = m.a_id === meId || m.b_id === meId;
   const name = (id: number) => (id === meId ? "you" : shortName({ display_name: id === m.a_id ? m.a_name : m.b_name }));
-  if (m.status === "active") return "in play";
+  if (m.status === "active")
+    return now !== undefined && Date.parse(m.deadline_at) <= now
+      ? "time's up, judging the last submission…"
+      : "in play";
   if (m.finish_reason === "timeout" || m.winner_id === null) return "tie on the clock";
   const w = m.winner_id;
   const l = w === m.a_id ? m.b_id : m.a_id;
@@ -240,7 +243,7 @@ export function matchResult(m: BattleMatch, meId: number): string {
   return `${name(w)} beat ${name(l)}, ${how}`;
 }
 
-export function MatchRow({ m, meId }: { m: BattleMatch; meId: number }) {
+export function MatchRow({ m, meId, now }: { m: BattleMatch; meId: number; now?: number }) {
   const inIt = m.a_id === meId || m.b_id === meId;
   const solveMs =
     m.finish_reason === "solve" && m.winning_submitted_at
@@ -257,7 +260,7 @@ export function MatchRow({ m, meId }: { m: BattleMatch; meId: number }) {
         {m.a_id === meId ? "You" : shortName({ display_name: m.a_name })} vs{" "}
         {m.b_id === meId ? "you" : shortName({ display_name: m.b_name })}
       </span>
-      <span>· {matchResult(m, meId)}</span>
+      <span>· {matchResult(m, meId, now)}</span>
       {solveMs !== null && (
         // A genuine accepted verdict — the AC green is earned.
         <span className="num text-xs text-ac">{fmtClock(solveMs)}</span>

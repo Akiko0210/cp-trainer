@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Attempt } from "@/lib/arena-queries";
+import { isJudging } from "./arena-ui";
 import LocalTime from "./LocalTime";
 import { VerdictCode } from "./ui";
 
@@ -15,7 +16,7 @@ import { VerdictCode } from "./ui";
 */
 
 function Result({ verdict }: { verdict: string | null }) {
-  if (verdict === null || verdict === "TESTING")
+  if (isJudging(verdict))
     return (
       <span className="flex items-center gap-1.5 text-accent-dk">
         <span className="live-dot size-1.5 rounded-full bg-accent" aria-hidden />

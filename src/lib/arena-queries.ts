@@ -182,11 +182,15 @@ export async function sweepArena(guildId: number): Promise<void> {
   await q("select arena_sweep($1::bigint)", [guildId]);
 }
 
+/** Its clock has ended and it is only waiting for the judge. */
+const WAITING = "(d.status = 'active' and d.deadline_at <= now())";
+
 /**
- * The viewer's one relevant duel: open (pending or active), or finished in
- * the last few minutes so the result is still on screen when the race ends.
- * "One open duel per person" is enforced at creation, so this is at most one
- * open row. A bullet duel comes with its rounds.
+ * The viewer's one relevant duel: open (pending, or active with time left), or
+ * else the latest that is waiting for a result or finished in the last few
+ * minutes, so the result is still on screen when the race ends. "One open duel
+ * per person" is enforced at creation, and a waiting one doesn't count as open,
+ * so this is at most one open row. A bullet duel comes with its rounds.
  */
 export async function getMyDuel(
   guildId: number,
@@ -197,7 +201,7 @@ export async function getMyDuel(
      where d.guild_id = $1 and $2 in (d.challenger_id, d.opponent_id)
        and (d.status in ('pending', 'active')
             or (d.status = 'finished' and d.finished_at > now() - interval '10 minutes'))
-     order by d.created_at desc limit 1`,
+     order by d.status = 'finished' or ${WAITING}, d.created_at desc limit 1`,
     [guildId, userId],
   );
   if (duel && duel.mode === "bullet") {
@@ -207,6 +211,16 @@ export async function getMyDuel(
     duel.attempts = await q<Attempt>(DUEL_ATTEMPTS, [duel.id]);
   }
   return duel;
+}
+
+/** The viewer's duels that are only waiting for the judge. */
+export async function getWaitingDuels(guildId: number, userId: number): Promise<Duel[]> {
+  return q<Duel>(
+    `${DUEL_SELECT}
+     where d.guild_id = $1 and $2 in (d.challenger_id, d.opponent_id) and ${WAITING}
+     order by d.created_at desc`,
+    [guildId, userId],
+  );
 }
 
 /** Finished duels across the guild — the results feed. */
@@ -222,13 +236,17 @@ export async function getRecentDuels(
   );
 }
 
-/** Anyone in an open duel (either side) can't be challenged and can't challenge. */
+/**
+ * Anyone in an open duel (either side) can't be challenged and can't challenge.
+ * Once its clock has ended there is nothing left to do in it but wait, so that
+ * one holds nobody up.
+ */
 async function openDuelFor(userId: number): Promise<Duel | null> {
   return one<Duel>(
     `${DUEL_SELECT}
      where $1 in (d.challenger_id, d.opponent_id)
-       and (d.status = 'active'
-            or (d.status = 'pending' and d.expires_at > now()))
+       and (d.status = 'active' and d.deadline_at > now()
+            or d.status = 'pending' and d.expires_at > now())
      limit 1`,
     [userId],
   );
@@ -513,8 +531,10 @@ export type GuildContest = {
   finished_at: string | null;
   problems: ContestProblem[];
   players: ContestPlayer[];
-  /** Newest first — only for its players, while it runs. */
+  /** Newest first — only for its players, until every result is in. */
   attempts?: Attempt[];
+  /** Once it has ended: submissions sent in time that have no result yet. */
+  judging: number;
 };
 
 const CONTEST_LIMITS = {
@@ -709,13 +729,20 @@ export async function getContests(
   );
   const open = rows.find((r) => r.status === "lobby" || r.status === "active");
   const recentIds = rows.filter((r) => r.status === "finished").map((r) => r.id);
-  const contest = open ? await contestById(open.id) : null;
-  if (contest?.status === "active" && contest.players.some((p) => p.user_id === viewerId)) {
-    contest.attempts = await q<Attempt>(CONTEST_ATTEMPTS, [contest.id]);
-  }
+  const load = async (id: number) => {
+    const contest = await contestById(id);
+    if (
+      contest &&
+      (contest.status === "active" || contest.judging > 0) &&
+      contest.players.some((p) => p.user_id === viewerId)
+    ) {
+      contest.attempts = await q<Attempt>(CONTEST_ATTEMPTS, [id]);
+    }
+    return contest;
+  };
   return {
-    open: contest,
-    recent: (await Promise.all(recentIds.map((id) => contestById(id)))).filter(
+    open: open ? await load(open.id) : null,
+    recent: (await Promise.all(recentIds.map(load))).filter(
       (c): c is GuildContest => c !== null,
     ),
   };
@@ -723,7 +750,16 @@ export async function getContests(
 
 async function contestById(id: number): Promise<GuildContest | null> {
   const contest = await one<Omit<GuildContest, "problems" | "players">>(
-    `select c.*, coalesce(u.display_name, u.github_login) as creator_name
+    `select c.*, coalesce(u.display_name, u.github_login) as creator_name,
+            case when c.status = 'finished' then (
+              select count(*)::int
+                from guild_contest_players gp
+                join guild_contest_problems cp on cp.contest_id = gp.contest_id
+                join submissions s on s.user_id = gp.user_id and s.problem_id = cp.problem_id
+                 and s.submitted_at between c.started_at and c.ends_at
+               where gp.contest_id = c.id and s.source = 'cf_api'
+                 and (s.verdict is null or s.verdict = 'TESTING'))
+            else 0 end as judging
      from guild_contests c left join users u on u.id = c.created_by
      where c.id = $1`,
     [id],

@@ -3,6 +3,7 @@ import {
   createDuel,
   getMyDuel,
   getRecentDuels,
+  getWaitingDuels,
   sweepArena,
 } from "@/lib/arena-queries";
 import { getSessionUser } from "@/lib/auth";
@@ -13,8 +14,8 @@ import { getRequestGuild } from "@/lib/guild-queries";
 export const dynamic = "force-dynamic";
 
 /*
-  GET  -> the viewer's duel state: their open (or just-finished) duel, the
-          guild's recent results, and who they could challenge.
+  GET  -> the viewer's duel state: their open (or just-finished) duel, any
+          whose time is up and that wait for the judge, the guild's recent results, and who they could challenge.
   POST { opponent_id, mode?, duration_s?, start_rating?, step? } -> send a
           challenge. It stays 'pending' until accepted, declined, withdrawn,
           or expired (DUEL_INVITE_TTL_S). mode 'bullet' carries the clock and
@@ -31,8 +32,9 @@ export async function GET(req: Request) {
   }
 
   await sweepArena(guild.id);
-  const [duel, recent, members] = await Promise.all([
+  const [duel, waiting, recent, members] = await Promise.all([
     getMyDuel(guild.id, user.id),
+    getWaitingDuels(guild.id, user.id),
     getRecentDuels(guild.id),
     // Challengeable = in the guild, linked, and not the viewer. Whether
     // they're already busy duelling is checked at create time, where it's
@@ -55,7 +57,7 @@ export async function GET(req: Request) {
   ]);
 
   return NextResponse.json(
-    { duel, recent, members, detectable: workerConfigured() },
+    { duel, waiting, recent, members, detectable: workerConfigured() },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

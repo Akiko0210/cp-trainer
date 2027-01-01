@@ -441,11 +441,20 @@ class PaceTests(IsolatedAsyncioTestCase):
                 patch.object(cf_api.asyncio, "sleep", AsyncMock()),
             ):
                 self.sent.clear()
-                self.assertEqual(arena._interval(), arena.POLL_INTERVAL_S)
+                self.assertEqual(arena._interval(arena.Roster()), arena.POLL_INTERVAL_S)
                 await cf_api.call("problemset.recentStatus")
-                self.assertEqual(arena._interval(), arena.SLOW_INTERVAL_S)
+                self.assertEqual(arena._interval(arena.Roster()), arena.SLOW_INTERVAL_S)
                 cf_api.last_refused -= arena.SLOW_FOR_S + 1
-                self.assertEqual(arena._interval(), arena.POLL_INTERVAL_S)
+                self.assertEqual(arena._interval(arena.Roster()), arena.POLL_INTERVAL_S)
+
+    async def test_only_waiting_asks_each_person_once_a_minute(self):
+        waiting = arena.Roster(live=True, racing=True, waiting=True)
+        with patch.object(arena, "_memory", arena.Memory()):
+            self.assertEqual(arena._interval(waiting), arena.ASK_AGAIN_S)
+            arena._memory.unjudged = {(1, 10): 0.0, (1, 11): 0.0, (2, 12): 0.0}
+            self.assertEqual(arena._interval(waiting), arena.ASK_AGAIN_S / 2)
+            arena._memory.unjudged = {(u, u): 0.0 for u in range(100)}
+            self.assertEqual(arena._interval(waiting), arena.SLOW_INTERVAL_S)
 
 
 @skipUnless(isolated, "isolated DB only")

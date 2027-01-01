@@ -412,6 +412,7 @@ async def _run(
     asked_at = time.time()
     new_count = 0
     late_count = 0
+    gone_count = 0
     max_seen = last_synced
     complete = False
     start = 1
@@ -456,6 +457,7 @@ async def _run(
                 max_seen = max([max_seen, *(s["id"] for s in fresh)])
             if gone:
                 _drop_unjudged(cur, user_id, gone)
+                gone_count += len(gone)
             if complete and max_seen > last_synced:
                 _persist_cursor(cur, user_id, max_seen)
         conn.commit()
@@ -500,6 +502,7 @@ async def _run(
     return {
         "new_submissions": new_count,
         "late_results": late_count,
+        "gone": gone_count,
         "topics_recomputed": topics_written,
         # What the cursor actually reads now, not the newest id seen — an
         # incomplete walk leaves it where it was.

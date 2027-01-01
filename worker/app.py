@@ -53,7 +53,11 @@ async def _sync_user_safe(user_id: int, quick: bool = False) -> dict | None:
     async with _lock_for(user_id):
         try:
             with db.connect() as conn:
-                return await sync.sync_user(conn, user_id, quick=quick)
+                result = await sync.sync_user(conn, user_id, quick=quick)
+            if result.get("late_results") or result.get("gone"):
+                # A race may have been waiting for exactly this.
+                arena.poke()
+            return result
         except Exception:
             log.exception("sync failed for user %s", user_id)
             return None

@@ -18,6 +18,12 @@ export const BULLET_DURATIONS_S = [300, 600, 900, 1200, 1800] as const;
 export const BULLET_STEPS = [50, 100, 200] as const;
 export const BULLET_START = { min: 800, max: 2400 } as const;
 
+/**
+ * How long after its clock a race may still end on time alone: a submission takes
+ * a few seconds to reach us. bell_grace() in the schema is the rule itself.
+ */
+export const BELL_GRACE_MS = 15_000;
+
 export const BATTLE_LIMITS = {
   players: { min: 2, max: 64 },
   tierBase: { min: 800, max: 3000 },

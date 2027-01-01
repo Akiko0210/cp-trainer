@@ -100,6 +100,12 @@ the rule there and keep the wording in `entry.ts` in step.
 count them in `busyElsewhere`. Read the players from `team_duel_players`, saved at
 the start, never from the current roster.
 
+**A race can outlive its clock.** Codeforces sometimes takes an hour to judge, so an
+`active` duel or match whose deadline has passed is waiting for a result, not stuck.
+Who won, and whether anything can still change it, is decided only by `race_winners`
+and `race_evidence` in the schema. Don't settle a race anywhere else, and don't treat
+`status = 'active'` as "has time left": compare `deadline_at`.
+
 **Motion.** FLIP measures `offsetTop`, never `getBoundingClientRect().top`, and
 is skipped when `document.visibilityState !== "visible"` — a background tab never
 runs `requestAnimationFrame`, so the inverse transform would never be released.

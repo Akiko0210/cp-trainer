@@ -73,6 +73,10 @@ lost, and nothing about it looks like an error. `sync_state
 hold or run off the end of the account; `quick=true` reads one page and so
 usually leaves it alone.
 
+A result can arrive after the cursor has passed its submission, because Codeforces
+sometimes takes an hour to judge. So "behind the cursor" means we hold the row, not
+that it is finished: every sync also looks for results of rows without a verdict.
+
 **Kattis** has no API and its `robots.txt` disallows `/users` and `/submissions`.
 Solve state there comes from this app's own timer, never from scraping.
 
@@ -95,6 +99,12 @@ the rule there and keep the wording in `entry.ts` in step.
 **Team duels** may overlap with every other race. Don't add a busy check, and don't
 count them in `busyElsewhere`. Read the players from `team_duel_players`, saved at
 the start, never from the current roster.
+
+**A race can outlive its clock.** Codeforces sometimes takes an hour to judge, so an
+`active` duel or match whose deadline has passed is waiting for a result, not stuck.
+Who won, and whether anything can still change it, is decided only by `race_winners`
+and `race_evidence` in the schema. Don't settle a race anywhere else, and don't treat
+`status = 'active'` as "has time left": compare `deadline_at`.
 
 **Motion.** FLIP measures `offsetTop`, never `getBoundingClientRect().top`, and
 is skipped when `document.visibilityState !== "visible"` — a background tab never

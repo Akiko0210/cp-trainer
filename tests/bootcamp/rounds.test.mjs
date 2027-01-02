@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { camp, inHours, one, pool, problems, problemsOf, q, rated, startAgo, submit, uniq } from "../support/camp.mjs";
+import { camp, connectKattis, inHours, one, pool, problems, problemsOf, q, rated, startAgo, submit, uniq } from "../support/camp.mjs";
 
 after(() => pool.end());
 before(() => problems(60, ["rounds pool"]));
@@ -293,7 +293,35 @@ describe("sprint registration", () => {
     await q("update camp_rounds set judge='kattis' where id=$1", [id]);
     await assert.rejects(c.act(people[0], "register", { id }), /linked Codeforces handle/);
     await q("update users set cf_handle=$2 where id=$1", [people[2], uniq("new_")]);
+    await Promise.all(people.map((p) => connectKattis(p)));
     await c.act(people[0], "register", { id });
+  });
+
+  test("a Kattis sprint waits until the whole team has a working key, and says who hasn't", async () => {
+    const c = await camp();
+    const [cap, bo, cy] = [await c.member(), await c.member({ name: "Bo" }), await c.member({ name: "Cy" })];
+    await c.team("Keyless", [cap, bo, cy]);
+    const id = await c.round("sprint");
+    await q("update camp_rounds set judge='kattis' where id=$1", [id]);
+    await connectKattis(cap);
+    await assert.rejects(c.act(cap, "register", { id }), /Still to connect: (Bo, Cy|Cy, Bo)\.$/);
+    await connectKattis(bo);
+    await connectKattis(cy, "Rejected");
+    await assert.rejects(c.act(cap, "register", { id }), /Still to connect: Cy\.$/, "Kattis turned this key down");
+    assert.equal((await c.view(cap, id)).scores.length, 0);
+    await connectKattis(cy);
+    await c.act(cap, "register", { id });
+    assert.equal((await c.view(cap, id)).players.length, 3);
+  });
+
+  test("a Codeforces sprint never asks for Kattis", async () => {
+    const c = await camp();
+    const { captain, people } = await c.team();
+    await c.act(captain, "register", { id: await c.round("sprint") });
+    await connectKattis(people[1]);
+    await connectKattis(people[2], "Rejected");
+    const { members } = await c.view(captain);
+    assert.deepEqual(people.map((p) => members.find((m) => m.id === p).kattis), [false, true, false]);
   });
 
   test("is refused for every other format", async () => {

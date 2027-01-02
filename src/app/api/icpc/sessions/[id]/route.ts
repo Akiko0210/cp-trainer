@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { one, q } from "@/lib/db";
 import { closeSession, getContest, getOpenSession } from "@/lib/icpc-queries";
+import { kattisJudging } from "@/lib/kattis";
 import { getCurrentUser } from "@/lib/queries";
 
 type Context = { params: Promise<{ id: string }> };
@@ -18,8 +19,8 @@ export async function GET(_req: Request, { params }: Context) {
 
 /*
   { action: "end" }                  finish early
-  { action: "solve", problemId }     mark a problem solved by hand, for people
-                                     submitting on kattis.com themselves
+  { action: "solve", problemId }     mark a problem solved by hand, only on a server
+                                     that can't submit to Kattis itself
   { action: "unsolve", problemId }   take that back
 */
 export async function PATCH(req: Request, { params }: Context) {
@@ -41,8 +42,13 @@ export async function PATCH(req: Request, { params }: Context) {
         [open.set_id, problemId],
       ));
     if (!problem) return fail("That problem isn't in this contest.", 400);
-    if (action === "solve") await solveByHand(user.id, id, problemId);
-    else await undoSolve(user.id, id, problemId);
+    if (action === "solve") {
+      const judging = await kattisJudging(user.id).catch(() => null);
+      if (judging === null)
+        return fail("Couldn't reach the Kattis judge. Try again in a minute.", 503);
+      if (judging) return fail("Submit your solution here to get it judged.", 409);
+      await solveByHand(user.id, id, problemId);
+    } else await undoSolve(user.id, id, problemId);
   } else {
     return fail("Unknown action.", 400);
   }

@@ -120,6 +120,7 @@ const MARKS: Record<string, React.ReactNode> = {
 };
 
 const FALLBACK_TINT: Record<string, string> = {
+  kattis: "var(--icpc)",
   usaco: "var(--cat-geometry)",
   topcoder: "var(--cat-graphs)",
   hackerrank: "var(--cat-flow)",

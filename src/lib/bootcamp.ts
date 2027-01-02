@@ -12,6 +12,8 @@ export type Member = {
   team: number | null;
   captain: boolean;
   linked: boolean;
+  /** Has a Kattis key that works, so they can play a Kattis round. */
+  kattis: boolean;
   role: string;
   sync: string | null;
   last_run: string | null;
@@ -79,10 +81,12 @@ export async function getCamp(
     await Promise.all([
       q<Member>(
         `select u.id,coalesce(u.display_name,u.github_login,u.cf_handle,'Member '||u.id) name,
-      s.team_id team,m.role,ss.status as sync,ss.last_run_at last_run,coalesce(s.captain,false) captain,u.cf_handle is not null linked
+      s.team_id team,m.role,ss.status as sync,ss.last_run_at last_run,coalesce(s.captain,false) captain,u.cf_handle is not null linked,
+      coalesce(k.status<>'Rejected',false) kattis
       from guild_memberships m join users u on u.id=m.user_id
       left join sync_state ss on ss.user_id=u.id and ss.source='cf_api'
       left join camp_rosters s on s.guild_id=m.guild_id and s.user_id=u.id
+      left join kattis_connections k on k.user_id=u.id
       where m.guild_id=$1 order by s.joined_at, name`,
         [guild],
       ),
@@ -361,7 +365,9 @@ async function register(
 ) {
   const { rows: players } = await db.query(
     `select u.id,u.cf_handle,coalesce(u.display_name,u.github_login,u.cf_handle,'Member '||u.id) name,
-    t.name team_name from users u join camp_seats s on s.guild_id=$1 and s.user_id=u.id
+    t.name team_name,coalesce(k.status<>'Rejected',false) kattis
+    from users u left join kattis_connections k on k.user_id=u.id
+    join camp_seats s on s.guild_id=$1 and s.user_id=u.id
     join camp_teams t on t.id=s.team_id where s.team_id=$2`,
     [guild, team],
   );
@@ -369,6 +375,11 @@ async function register(
   check(
     players.every((p) => p.cf_handle),
     "Each entrant needs a linked Codeforces handle.",
+  );
+  const missing = players.filter((p) => round.judge === "kattis" && !p.kattis);
+  check(
+    !missing.length,
+    `This round is on Kattis, so everyone on the team has to connect Kattis before you can register. Still to connect: ${missing.map((p) => p.name).join(", ")}.`,
   );
   const {
     rows: [entry],

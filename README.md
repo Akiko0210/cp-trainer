@@ -188,6 +188,13 @@ The header, dashboard and live stream follow the current selection:
    For Codeforces, submit there. For Kattis, open a problem
    from the round and submit in that editor. Only round-bound jobs score.
 
+   Every round names its judge. **A Kattis round also needs your Kattis account
+   connected** ([how](#icpc-practice-kattis)). Until it is, live and upcoming Kattis
+   rounds carry a warning with a **Connect Kattis** button, and once the round is live a
+   player can't open its problems. Spectators are never asked. A sprint is stricter: the
+   captain can't register until every teammate has connected, and the message names who
+   hasn't. Only they can add their own key.
+
    A team can grow during a marathon or 5-hour round. Each player counts from the
    moment they joined the team, up to three players per team per round. Someone who
    leaves still counts for that round, so leaving doesn't free a spot. In a sprint
@@ -198,6 +205,7 @@ The header, dashboard and live stream follow the current selection:
    first as *Received, judging…*. In a marathon this needs someone in the guild to
    have CP Trainer open; if you were the only one, it catches up when you come back.
    Otherwise solves arrive with the regular sync. **Sync submissions** checks at once.
+   When Codeforces judges slowly, both keep asking until the result is there.
 3. **Rounds** shows your solved count and current rank in each round, and counts
    down to when it starts or ends. Open one to see problems, standings and insights.
    A marathon has three topic cards and an **Overall** card. Overall adds
@@ -247,8 +255,10 @@ The header, dashboard and live stream follow the current selection:
 For ICPC scoring, each solved problem adds elapsed whole minutes plus 20 per
 prior eligible rejection. Compile errors, pending results and unsolved problems
 add zero. League points for a positive score are **10 / 7 / 5 / 2** for first,
-second, third and other places. Ties share the place and award. Results can
-settle for two hours after close. The start is inclusive and the end exclusive.
+second, third and other places. Ties share the place and award. A submission
+seen within two hours of the close counts whenever its result arrives, and the
+round says *Ended, judging 2 submissions…* until then. Changed results stop
+counting two hours after close. The start is inclusive and the end exclusive.
 Use the judge submission time for CF and the database queue receipt for Kattis.
 Later solves within seven days count as practice only.
 
@@ -452,7 +462,7 @@ side, draws and who won last, counted from their finished team duels. A live due
 is visible only to its players. Results are visible to the whole Bootcamp.
 
 A classic team duel is stored as a ladder with one round, so both modes share
-`team_duel_settle()`. `arena_sweep()` runs it before it looks at any clock.
+the same settling as every other race (see **When judging is slow** below).
 
 A **guild contest** is the same idea for the whole roster: anyone opens a
 lobby naming a problem count, a rating band and a duration; members join; the
@@ -504,6 +514,25 @@ submission each of them makes on its problems: *Received, judging…* first, the
 the verdict. It answers "did mine register?", and it shows how close the other
 side is. Wrong answers update the page but never send a notification.
 
+**When judging is slow.** Codeforces usually answers in seconds, but sometimes
+takes the better part of an hour. So a race isn't decided while a submission
+sent in time could still change it, with no limit on the wait:
+
+- **Duels, team duels and battle matches** stay open after the clock with *Time's
+  up, judging the last submission…*. They also wait 15 seconds for submissions
+  that are still on their way to us.
+- **The earlier solution wins**, even if the later one got its result first.
+- **Nobody is held up.** A duel that is only waiting doesn't stop either player
+  from starting another. In a battle the two stay in their match, because the
+  winner climbs, so the host can **End the wait**: an accepted solution wins,
+  otherwise it's a tie.
+- **Contests** end on time, and name a winner once every result is in.
+- A submission that disappears from Codeforces, or whose player unlinks their
+  account, is no longer waited for.
+
+The rule is two views in the schema, `race_evidence` and `race_winners`, applied
+by `arena_settle()`.
+
 Solving happens on Codeforces as usual. Detection is the worker's arena loop
 ([worker/arena.py](worker/arena.py)): while something is live it asks Codeforces
 one question every 2.2 seconds, the last 1,000 submissions on the whole site, and
@@ -515,7 +544,9 @@ The regular sync shares the same rate-limited queue and the two take turns, so
 during a race a look goes out every 4.4 s while the sync runs, and the sync takes
 about twice as long. If the list doesn't reach back to the last look (a restart,
 or a contest so big that 1,000 submissions went by), the racers are each asked
-about once, directly. The loop is *dormant unless something is live* — the app
+about once, directly. A minute after the last clock, if results are all that is
+missing, it asks only about once a minute per person, and after a day leaves that
+to the regular sync. The loop is *dormant unless something is live* — the app
 pokes it when a race starts, when a battle is scheduled or someone queues; it
 sleeps until the next start, bell or poke, and holds no database connection
 even between looks; it parks itself when nothing needs it — because an always-on
@@ -671,9 +702,10 @@ you tried and didn't solve.
 **Connecting Kattis.** Starting a contest asks for it once, in two steps:
 download your key file (`.kattisrc`) from Kattis, then drop it in. The key is
 checked with Kattis before it is saved, stored encrypted, and removable under
-**Settings → Kattis account**. You can also start without it, submit on Kattis
-yourself and mark each solve by hand. The same editor opens any single problem
-from its URL. The operator sets one key to turn judging on, see
+**Settings → Kattis account**. A contest can't start without it, and solves in a
+contest can't be marked by hand. The exception is a server where Kattis judging
+isn't set up: nobody can connect there, so you submit on Kattis yourself and mark
+each solve. The same editor opens any single problem from its URL. The operator sets one key to turn judging on, see
 [setup](DEPLOY.md#bootcamp-and-open-kattis).
 
 CP Trainer does not scrape Kattis accounts or historical submissions. Solves

@@ -142,6 +142,26 @@ export function useAct(load: () => Promise<void>) {
   return { act, busy, error };
 }
 
+/** The judge hasn't given this submission a result yet. */
+export const isJudging = (verdict: string | null) => verdict === null || verdict === "TESTING";
+
+/** What a race says between the end of its clock and its result. */
+export function TimesUp({ attempts }: { attempts: { verdict: string | null }[] }) {
+  const n = attempts.filter((a) => isJudging(a.verdict)).length;
+  return (
+    <p role="status" className="text-sm font-medium">
+      Time&apos;s up,{" "}
+      {n === 0
+        ? "checking for last submissions…"
+        : `judging the last ${n === 1 ? "submission" : "submissions"}…`}
+    </p>
+  );
+}
+
+/** What a contest or round says until its standings are final. */
+export const endedJudging = (n: number) =>
+  `Ended, judging ${n} ${n === 1 ? "submission" : "submissions"}…`;
+
 export function LoadingCard() {
   return (
     <Card>

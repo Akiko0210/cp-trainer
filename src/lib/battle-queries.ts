@@ -368,6 +368,27 @@ export async function forfeitMatch(
   return (await battleById(battleId, userId))!;
 }
 
+/**
+ * The host stops waiting for Codeforces in every match whose clock has ended
+ * (battle_end_wait): an accepted solution wins it, otherwise it is a tie.
+ */
+export async function endWait(
+  battleId: number,
+  guildId: number,
+  userId: number,
+): Promise<Battle | ArenaError> {
+  const row = await one<{ n: number }>(
+    `select battle_end_wait(id) as n from battles
+      where id = $1 and guild_id = $2 and host_id = $3`,
+    [battleId, guildId, userId],
+  );
+  if (!row) return { error: "Only the host can end the wait." };
+  if (row.n === 0) return { error: "No match is waiting any more." };
+  // If that was the last match after the bell, the battle is over too.
+  await sweepArena(guildId);
+  return (await battleById(battleId, userId))!;
+}
+
 /** The open battle (scheduled, live or closing) plus recent finished ones. */
 export async function getBattles(
   guildId: number,

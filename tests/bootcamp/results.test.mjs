@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Leaderboard from "../../src/components/Leaderboard.tsx";
-import { indexResults, problemLink, Standings } from "../../src/components/bootcamp/Board.tsx";
+import { blind, indexResults, problemLink, Standings, submitLink } from "../../src/components/bootcamp/Board.tsx";
 import { difficulty, lasts } from "../../src/components/bootcamp/Controls.tsx";
 import { clock, phase, Rounds } from "../../src/components/bootcamp/Bootcamp.tsx";
 import { League, standings } from "../../src/components/bootcamp/League.tsx";
@@ -185,6 +185,26 @@ describe("problem list", () => {
     assert.equal(problemLink(p, { id: 7, judge: "cf" }, true), p.url);
     assert.equal(problemLink(p, { id: 7, judge: "kattis" }, true), encoded + "&round=7");
     assert.equal(problemLink(p, { id: 7, judge: "kattis" }, false), encoded);
+    assert.equal(problemLink(p, { id: 7, judge: "kattis" }, true, true), encoded + "&round=7");
+  });
+
+  test("only a live 5-hour round is blind", () => {
+    const r = (mode, ends) => blind({ mode, ends: at(ends) }, NOW);
+    assert.deepEqual(["icpc", "solo", "sprint", "marathon"].map((m) => r(m, 1)), [true, true, false, false]);
+    assert.deepEqual([r("icpc", 0), r("solo", -1)], [false, false], "ratings return at the end");
+  });
+
+  test("a blind round links to Codeforces pages without tags", () => {
+    const cf = { id: 7, judge: "cf" };
+    const p = (contest, index, title) => ({ title, url: `https://codeforces.com/contest/${contest}/problem/${index}` });
+    const link = (...args) => problemLink(p(...args), cf, true, true);
+    const all = "https://codeforces.com/contest/2068/problems#:~:text=";
+    assert.equal(link(2068, "E", "Porto Vs. Benfica"), all + "E.%20Porto%20Vs.%20Benfica");
+    assert.equal(link(2068, "F1", "A-B, C & D"), all + "F1.%20A%2DB%2C%20C%20%26%20D", "fragment syntax is escaped");
+    for (const contest of [1938, 2073])
+      assert.equal(link(contest, "C", "Any"), p(contest, "C").url, "these open a PDF, which has no tags");
+    assert.equal(problemLink(p(2068, "E", "Any"), cf, true), p(2068, "E").url, "the usual page otherwise");
+    assert.equal(submitLink(p(2068, "E", "Any")), "https://codeforces.com/contest/2068/submit/E");
   });
 });
 

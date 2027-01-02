@@ -57,6 +57,7 @@ export type Problem = {
   title: string;
   topic: string;
   url: string;
+  /** Null while a 5-hour round is live: players judge difficulty from the standings. */
   rating: number | null;
 };
 export type Run = {
@@ -154,7 +155,9 @@ export async function getCamp(
   const [problems, runs, players] = selected
     ? await Promise.all([
         q<Problem>(
-          `select p.id,p.title,p.url,p.rating,c.pos,c.topic from camp_problems c
+          `select p.id,p.title,p.url,c.pos,c.topic,
+        case when r.mode in ('icpc','solo') and now()<r.ends then null else p.rating end rating
+      from camp_problems c
       join problem_catalog p on p.id=c.problem_id join camp_rounds r on r.id=c.round_id
       where r.id=$1 and r.guild_id=$2 and r.starts<=now() and not r.cancelled order by pos`,
           [selected.id, guild],

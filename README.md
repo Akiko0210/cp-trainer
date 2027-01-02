@@ -175,6 +175,16 @@ The header, dashboard and live stream follow the current selection:
    all North American. How a team advances differs by region and has changed over the
    years, so the headings give the stage, not a promise of a World Finals place.
 
+   **ICPC team and Individual rounds hide difficulty while they run**, so players judge it
+   from the standings, as in a real contest. The server holds back problem ratings until
+   the round ends. Codeforces shows tags and the rating on a problem's own page, so names
+   open the page with every statement in that contest instead, scrolled to the problem,
+   and each problem has its own **Submit** link. APC 2024 and 2025 open plain PDFs, which
+   show neither. Nothing stops a player opening the usual page; turning off **Show tags
+   for unsolved problems** in Codeforces' settings helps there. Two hints remain: a
+   difficulty range is shown with its round, and its problems run from easiest to hardest.
+   Sprints and marathons show ratings throughout.
+
    Publishing first brings every member's Codeforces submissions up to date, so it can
    take a few seconds. In a large guild it may ask you to try again in a minute. If a
    topic or difficulty has too few problems left, the message names it and nothing is

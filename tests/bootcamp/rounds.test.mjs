@@ -205,6 +205,20 @@ describe("scheduling", () => {
     assert.deepEqual([data.problems, data.players, data.runs], [[], [], []]);
   });
 
+  test("5-hour rounds keep ratings back until they end", async () => {
+    const c = await camp();
+    const ratings = async (id) => (await c.view(c.leader, id)).problems.map((p) => p.rating);
+    for (const mode of ["icpc", "solo", "sprint"]) {
+      const id = await c.round(mode, { count: 8 });
+      await startAgo(id, 1);
+      const live = await ratings(id);
+      assert.equal(live.length, 8);
+      assert.ok(live.every((r) => (mode === "sprint" ? r > 0 : r === null)), mode + " while live");
+      await startAgo(id, 301);
+      assert.ok((await ratings(id)).every((r) => r > 0), mode + " afterwards");
+    }
+  });
+
   test("rescheduling moves a round and keeps its length, problems and entries", async () => {
     const c = await camp();
     const { captain } = await c.team();

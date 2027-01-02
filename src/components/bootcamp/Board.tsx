@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { CampData, Problem, Round, Score, Run } from "@/lib/bootcamp";
+import { CF_CONTESTS } from "@/lib/cf-contests";
 import { topic, field } from "./Controls";
 import { topicStandings } from "./topic-standings";
 import { elapsed } from "./SolveGraph";
@@ -26,8 +27,28 @@ export function indexResults(runs: Run[]) {
   return result;
 }
 
-export function problemLink(p: Problem, round: Round, playing: boolean) {
-  if (round.judge === "cf") return p.url;
+/** A live 5-hour round, where nothing may hint at a problem's difficulty or topic. */
+export const blind = (round: Round, now: number) =>
+  (round.mode === "icpc" || round.mode === "solo") && now < +new Date(round.ends);
+
+const cfProblem = (url: string) => /\/contest\/(\d+)\/problem\/(\w+)$/.exec(url);
+
+/** Codeforces' submit page with the problem chosen. Like the full contest page, it has no tags. */
+export function submitLink(p: Problem) {
+  const [, contest, index] = cfProblem(p.url) ?? [];
+  return contest && `https://codeforces.com/contest/${contest}/submit/${index}`;
+}
+
+export function problemLink(p: Problem, round: Round, playing: boolean, hide = false) {
+  if (round.judge === "cf") {
+    const [, contest, index] = cfProblem(p.url) ?? [];
+    if (!hide || !contest || CF_CONTESTS.some((c) => c.pdf && c.contest === +contest))
+      return p.url;
+    // A problem's own page lists its tags and rating. The page with every statement
+    // doesn't, and the text fragment scrolls to this one. "-" has a meaning in fragments.
+    const heading = encodeURIComponent(`${index}. ${p.title}`).replaceAll("-", "%2D");
+    return `https://codeforces.com/contest/${contest}/problems#:~:text=${heading}`;
+  }
   return (
     "/icpc/kattis?problem=" +
     encodeURIComponent(p.url) +
@@ -305,6 +326,8 @@ export function Board({
   const entrants = new Set(data.runs.filter((r) => !r.upsolve).map((r) => r.entry)).size;
   const side = round.mode === "solo" ? "Players" : "Teams";
   const allowEntry = playing && data.now < +new Date(round.ends) + 604800000;
+  const hide = round.judge === "cf" && blind(round, data.now);
+  const submits = hide && playing;
   const rows = data.problems.map((p) => {
     const info = results.get(p.id);
     const attempts = info?.attempts.filter((a) => a.entry === mine?.id) ?? [];
@@ -327,7 +350,9 @@ export function Board({
           : !accepted && (filter !== "Retry" || attempts.length))),
   );
   const grid =
-    "grid items-center grid-cols-[2rem_minmax(0,1fr)_auto] md:grid-cols-[2.75rem_minmax(0,1fr)_3.5rem_6.5rem_minmax(6rem,18%)_3rem_6rem] gap-1 sm:gap-3 px-1 sm:px-3";
+    "grid items-center " +
+    (submits ? "grid-cols-[2rem_minmax(0,1fr)_auto_auto]" : "grid-cols-[2rem_minmax(0,1fr)_auto]") +
+    " md:grid-cols-[2.75rem_minmax(0,1fr)_3.5rem_6.5rem_minmax(6rem,18%)_3rem_6rem] gap-1 sm:gap-3 px-1 sm:px-3";
   return (
     <section aria-label="Round problems">
       {marathon && (
@@ -360,6 +385,21 @@ export function Board({
           />
         </div>
       )}
+      {hide && (
+        <p className="mb-4 text-sm text-muted">
+          Ratings are hidden until the round ends. Codeforces problem pages also show tags, so
+          open problems from here, or turn off “Show tags for unsolved problems” in your{" "}
+          <a
+            href="https://codeforces.com/settings/general"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-accent-dk underline underline-offset-2"
+          >
+            Codeforces settings
+          </a>
+          .
+        </p>
+      )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         {filters.length > 1 && (
           <div className="flex flex-wrap gap-1 rounded-lg border border-line bg-card p-1">
@@ -388,7 +428,7 @@ export function Board({
         <span>#</span>
         <span>Problem</span>
         <span className="hidden md:block">
-          {round.judge === "cf" ? "Rating" : ""}
+          {round.judge === "cf" && !hide ? "Rating" : ""}
         </span>
         <span className="hidden md:block">{side} solved</span>
         <span className="hidden md:block">
@@ -411,7 +451,7 @@ export function Board({
                   {String(p.pos).padStart(2, "0")}
                 </span>
                 <a
-                  href={problemLink(p, round, allowEntry)}
+                  href={problemLink(p, round, allowEntry, hide)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="min-w-0 py-3.5 font-medium hover:text-accent-dk [overflow-wrap:anywhere]"
@@ -438,9 +478,21 @@ export function Board({
                       .join(" · ")}
                   </span>
                 </a>
-                <span className="hidden tabular-nums text-muted md:block">
-                  {p.rating}
-                </span>
+                {submits ? (
+                  <a
+                    href={submitLink(p)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={"Submit " + p.title + " on Codeforces"}
+                    className="px-1 py-3.5 text-xs font-medium text-accent-dk hover:underline sm:text-sm md:px-0"
+                  >
+                    Submit
+                  </a>
+                ) : (
+                  <span className="hidden tabular-nums text-muted md:block">
+                    {p.rating}
+                  </span>
+                )}
                 <span className="hidden tabular-nums text-muted md:block">
                   {entrants > 0 ? `${solvers} / ${entrants}` : "—"}
                 </span>

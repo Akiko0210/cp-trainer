@@ -163,12 +163,16 @@ The header, dashboard and live stream follow the current selection:
    1600, and four are 800, 1100, 1300 and 1600. In a marathon each topic has its own
    climb, and weekly repeats keep the range. Leave both ends blank for a random mix.
 
-   Any round except a marathon can use a real Kattis contest instead. **Problem
-   source** starts with the random Codeforces draw, the only choice that takes a
-   difficulty range. The Kattis contests follow by stage: World Finals,
-   Championships, Regionals in Europe, Asia and North America, then Qualifiers.
-   Championships sit between the regionals and the World Finals; today they are all
-   North American. How a team advances differs by region and has changed over the
+   Any round except a marathon can use a real contest instead. **Problem source**
+   starts with the random Codeforces draw, the only choice that takes a difficulty
+   range. Next come the real contests on Codeforces: the ICPC Asia Pacific
+   Championship (APC) and Europe Championship (EUC), whose problem names open on
+   Codeforces. They come from the imported Codeforces problems, so one is listed only
+   once all its problems are there. One EUC 2025 problem is a harder version than the
+   original. The Kattis contests follow by stage: World Finals, Championships,
+   Regionals in Europe, Asia and North America, then Qualifiers. Championships, like
+   APC and EUC, sit between the regionals and the World Finals; the ones on Kattis are
+   all North American. How a team advances differs by region and has changed over the
    years, so the headings give the stage, not a promise of a World Finals place.
 
    Publishing first brings every member's Codeforces submissions up to date, so it can
@@ -245,7 +249,7 @@ The header, dashboard and live stream follow the current selection:
 | --- | --- | --- |
 | Sprint | 1–100 problems in 1 minute to 24 hours, 8 in one hour by default | Each problem awards one point to the earliest Accepted across all teams. Equal timestamps use judge submission ID. |
 | Marathon | 3 distinct CF tags × 20 distinct problems in 168 hours | Total distinct problems solved by any teammate across all topics. Equal totals share rank. |
-| ICPC team | 5 hours, CF draw or complete Kattis archive | Most distinct solves, lowest penalty, earliest last solve |
+| ICPC team | 5 hours, CF draw or a complete contest from Codeforces or Kattis | Most distinct solves, lowest penalty, earliest last solve |
 | Individual | Same as ICPC team | Per player, outside the team league |
 
 For ICPC scoring, each solved problem adds elapsed whole minutes plus 20 per

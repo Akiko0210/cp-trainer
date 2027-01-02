@@ -757,7 +757,8 @@ against the same database. Run the suites one after another, since they share it
 `pnpm test:deploy` covers the Vercel build step, including a failed migration, and
 checks that a new or upgraded database ends up as `db/schema.sql` defines it.
 It creates and drops its own databases on the server in `DATABASE_URL`.
-`pnpm test:arena` covers who sees which submissions in a live race.
+`pnpm test:arena` covers who sees which submissions in a live race, and how races
+wait for results that come after the clock.
 `worker/test_look.py` covers the shared look at Codeforces: gaps, restarts, pace
 and when it uses the database. `worker/test_bootcamp.py` covers who is watched, the weekly draw and Kattis
 submission rules.

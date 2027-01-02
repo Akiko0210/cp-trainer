@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { ActionButton, BigClock, fmtClock } from "./arena-ui";
+import { ActionButton, BigClock, fmtClock, TimesUp } from "./arena-ui";
 import { useLiveHold } from "./GuildLive";
 import { Avatar, shortName } from "./guild-ui";
 import {
@@ -78,7 +78,7 @@ export default function BulletDuelView({
             · ladder from {duel.bullet_start_rating}, +{duel.bullet_step} a round
           </span>
         </p>
-        <BigClock ms={remainingMs} />
+        {remainingMs > 0 ? <BigClock ms={remainingMs} /> : <TimesUp attempts={duel.attempts ?? []} />}
       </div>
 
       {/* ---- the score ---- */}
@@ -108,9 +108,11 @@ export default function BulletDuelView({
           </div>
         </a>
       ) : (
-        <p className="mt-3 rounded-xl border border-dashed border-line p-4 text-sm text-muted">
-          Picking the next problem…
-        </p>
+        remainingMs > 0 && (
+          <p className="mt-3 rounded-xl border border-dashed border-line p-4 text-sm text-muted">
+            Picking the next problem…
+          </p>
+        )
       )}
 
       <div className="mt-3">

@@ -996,6 +996,11 @@ begin
   return true;
 end $$;
 
+-- A submission takes a few seconds to reach us, so a race isn't over the moment
+-- its clock is.
+create or replace function bell_grace() returns interval language sql immutable as
+$$ select interval '15 seconds' $$;
+
 -- --- every clock-driven transition, in one place ----------------------------
 -- The app calls arena_sweep(<guild>) before its arena reads and writes; the
 -- worker calls arena_sweep(null) each pass. Idempotent, in dependency order,
@@ -1007,19 +1012,24 @@ begin
   -- duels
   update duels set status = 'expired'
    where (gid is null or guild_id = gid) and status = 'pending' and expires_at < now();
-  update duels set status = 'finished', finish_reason = 'timeout', finished_at = now()
-   where (gid is null or guild_id = gid) and status = 'active' and mode = 'classic'
-     and deadline_at < now();
-  perform bullet_finish(id) from duels
-   where (gid is null or guild_id = gid) and status = 'active' and mode = 'bullet'
-     and deadline_at < now();
-
-  -- team duels: solves first, so one we already hold beats the bell
   update team_duels set status = 'expired'
    where (gid is null or guild_id = gid) and status = 'pending' and expires_at < now();
-  perform team_duel_settle(gid);
-  perform team_duel_finish(id, 'timeout') from team_duels
-   where (gid is null or guild_id = gid) and status = 'active' and deadline_at < now();
+
+  -- Solves first, so one we already hold beats the bell. Then the clocks that ran
+  -- out, except where a submission sent in time could still decide it.
+  perform arena_settle(gid);
+  update duels d set status = 'finished', finish_reason = 'timeout', finished_at = now()
+   where (gid is null or guild_id = gid) and status = 'active' and mode = 'classic'
+     and deadline_at + bell_grace() <= now()
+     and not exists (select from race_evidence e where e.kind = 'duel' and e.id = d.id);
+  perform bullet_finish(id) from duels d
+   where (gid is null or guild_id = gid) and status = 'active' and mode = 'bullet'
+     and deadline_at + bell_grace() <= now()
+     and not exists (select from race_evidence e where e.kind = 'bullet' and e.id = d.id);
+  perform team_duel_finish(id, 'timeout') from team_duels d
+   where (gid is null or guild_id = gid) and status = 'active'
+     and deadline_at + bell_grace() <= now()
+     and not exists (select from race_evidence e where e.kind = 'team' and e.id = d.id);
 
   -- contests
   update guild_contests set status = 'finished', finished_at = now()
@@ -1045,7 +1055,9 @@ begin
   perform battle_settle_match(m.id, 'timeout', null)
      from battle_matches m
      join battles b on b.id = m.battle_id
-    where (gid is null or b.guild_id = gid) and m.status = 'active' and m.deadline_at < now();
+    where (gid is null or b.guild_id = gid) and m.status = 'active'
+      and m.deadline_at + bell_grace() <= now()
+      and not exists (select from race_evidence e where e.kind = 'match' and e.id = m.id);
 
   -- nobody waits in a queue that will never be paired again
   update battle_players p set state = 'idle', queued_at = null, pick_failed_at = null
@@ -1375,6 +1387,8 @@ create table if not exists camp_attempts (
   foreign key(round_id,entry_id) references camp_entries(round_id,id) on delete cascade
 );
 create index if not exists camp_scoring on camp_attempts(round_id,entry_id,problem_id,sent);
+-- Still being judged. Few, and looked up by submission.
+create index if not exists camp_attempts_judging on camp_attempts(external_id) where verdict='TESTING';
 
 create or replace function camp_departure() returns trigger language plpgsql as $$
 begin
@@ -1479,6 +1493,14 @@ begin
       join camp_problems cp on cp.round_id=r.id and cp.problem_id=s.problem_id
       where m.user_id=s.user_id and r.judge='cf' and r.mode<>'sprint' and not r.cancelled
         and s.submitted_at>=r.starts and s.submitted_at<r.ends;
+  end if;
+  -- The result of one that already counts is taken whenever it comes, however long
+  -- Codeforces needed. The time limit below is for ones not seen before, and for
+  -- changed results.
+  if s.verdict<>'TESTING' then
+    update camp_attempts a set verdict=s.verdict from camp_rounds r
+      where r.id=a.round_id and r.judge='cf' and a.verdict='TESTING'
+        and a.external_id=s.external_submission_id and a.user_id=s.user_id;
   end if;
   insert into camp_attempts(round_id,entry_id,user_id,problem_id,external_id,sent,verdict)
   select r.id,p.entry_id,p.user_id,s.problem_id,s.external_submission_id,s.submitted_at,coalesce(s.verdict,'TESTING')
@@ -1677,40 +1699,132 @@ begin
    where d.id = did;
 end $$;
 
--- Give each open round to the first team with an accepted solution, then open
--- the next one or end the duel. The judge's clock decides, tie-broken by
--- submission id. Only submissions Codeforces reported count, so marking a
--- problem as solved here wins nothing. arena_sweep() runs this before it looks
--- at any clock, so a solve we already hold is never lost to the bell.
-create or replace function team_duel_settle(gid bigint default null) returns void
+drop function if exists team_duel_settle(bigint);
+
+-- Every submission that could decide a race in play: accepted, or still being
+-- judged, and sent in time by someone racing. `side` is who it would win for.
+-- Only submissions Codeforces reported count, so marking a problem as solved here
+-- wins nothing. Rejected ones are not here: they decide nothing.
+create or replace view race_evidence as
+with races as (
+  select 'duel' as kind, d.id, 1 as round_no, d.guild_id, d.problem_id,
+         d.started_at as opened_at, d.deadline_at, u.id as user_id, u.id as side
+    from duels d cross join lateral (values (d.challenger_id), (d.opponent_id)) u(id)
+   where d.status = 'active' and d.mode = 'classic'
+  union all
+  select 'bullet', d.id, r.round_no, d.guild_id, r.problem_id,
+         r.opened_at, d.deadline_at, u.id, u.id
+    from duels d join duel_rounds r on r.duel_id = d.id and r.closed_at is null
+   cross join lateral (values (d.challenger_id), (d.opponent_id)) u(id)
+   where d.status = 'active' and d.mode = 'bullet'
+  union all
+  select 'team', d.id, r.round_no, d.guild_id, r.problem_id,
+         r.opened_at, d.deadline_at, p.user_id, p.team_id
+    from team_duels d join team_duel_rounds r on r.duel_id = d.id and r.closed_at is null
+    join team_duel_players p on p.duel_id = d.id
+   where d.status = 'active'
+  union all
+  select 'match', m.id, 1, b.guild_id, m.problem_id,
+         m.started_at, m.deadline_at, u.id, u.id
+    from battle_matches m join battles b on b.id = m.battle_id
+   cross join lateral (values (m.a_id), (m.b_id)) u(id)
+   where m.status = 'active'
+)
+select r.*, s.submitted_at, s.external_submission_id, coalesce(s.verdict = 'OK', false) as accepted
+  from races r
+  join submissions s on s.user_id = r.user_id and s.problem_id = r.problem_id
+   and s.source = 'cf_api' and s.submitted_at between r.opened_at and r.deadline_at
+ where s.verdict is null or s.verdict in ('OK', 'TESTING');
+
+-- Who has won. The earliest accepted solution, on the judge's clock and then by
+-- submission id. While the other side has an earlier one still being judged,
+-- there is no winner yet: results don't always arrive in the order of sending.
+create or replace view race_winners as
+select distinct on (w.kind, w.id, w.round_no) w.*
+  from race_evidence w
+ where w.accepted
+   and not exists (
+     select from race_evidence e
+      where e.kind = w.kind and e.id = w.id and e.round_no = w.round_no and e.side <> w.side
+        and (e.submitted_at, e.external_submission_id) < (w.submitted_at, w.external_submission_id))
+ order by w.kind, w.id, w.round_no, w.submitted_at, w.external_submission_id;
+
+-- Apply every win we hold. A classic race ends; a bullet round closes and the
+-- next one opens in the same transaction, so nobody sees a gap. When the catalog
+-- has nothing left for these players, the duel ends on points.
+create or replace function arena_settle(gid bigint default null) returns void
 language plpgsql as $$
 declare
-  d team_duels%rowtype;
   w record;
+  did bigint;
 begin
-  for d in select * from team_duels
-            where status = 'active' and (gid is null or guild_id = gid)
-            order by id for update
+  for w in select * from race_winners
+            where gid is null or guild_id = gid order by kind, id
   loop
-    select r.round_no, p.team_id, p.user_id, s.submitted_at into w
-      from team_duel_rounds r
-      join team_duel_players p on p.duel_id = r.duel_id
-      join submissions s on s.user_id = p.user_id and s.problem_id = r.problem_id
-     where r.duel_id = d.id and r.closed_at is null
-       and s.verdict = 'OK' and s.source = 'cf_api'
-       and s.submitted_at between r.opened_at and d.deadline_at
-     order by s.submitted_at, s.external_submission_id limit 1;
-    continue when not found;
-    update team_duel_rounds
-       set winner_team = w.team_id, winner_id = w.user_id, won_at = w.submitted_at, closed_at = now()
-     where duel_id = d.id and round_no = w.round_no;
-    if d.mode = 'classic' then
-      perform team_duel_finish(d.id, 'solve');
-    elsif d.deadline_at > now() and not team_duel_open_round(d.id) then
-      -- Nothing left that nobody has tried: it ends on points.
-      perform team_duel_finish(d.id, 'timeout');
+    if w.kind = 'duel' then
+      update duels
+         set status = 'finished', finish_reason = 'solve', winner_id = w.side,
+             winning_submitted_at = w.submitted_at, finished_at = now()
+       where id = w.id and status = 'active';
+    elsif w.kind = 'bullet' then
+      perform from duels where id = w.id and status = 'active' for update;
+      continue when not found;
+      update duel_rounds
+         set winner_id = w.side, won_at = w.submitted_at, closed_at = now()
+       where duel_id = w.id and round_no = w.round_no and closed_at is null;
+    elsif w.kind = 'match' then
+      perform battle_settle_match(w.id, 'solve', w.side, w.submitted_at);
+    else
+      perform from team_duels where id = w.id and status = 'active' for update;
+      continue when not found;
+      update team_duel_rounds
+         set winner_team = w.side, winner_id = w.user_id, won_at = w.submitted_at, closed_at = now()
+       where duel_id = w.id and round_no = w.round_no and closed_at is null;
+      continue when not found;
+      if (select mode from team_duels where id = w.id) = 'classic' then
+        perform team_duel_finish(w.id, 'solve');
+      elsif w.deadline_at > now() and not team_duel_open_round(w.id) then
+        perform team_duel_finish(w.id, 'timeout');
+      end if;
     end if;
   end loop;
+  -- Also the safety net for a duel that started but never got its first round.
+  for did in select d.id from duels d
+              where (gid is null or d.guild_id = gid) and d.status = 'active' and d.mode = 'bullet'
+                and d.deadline_at > now()
+                and not exists (select from duel_rounds r where r.duel_id = d.id and r.closed_at is null)
+              order by d.id
+  loop
+    if bullet_open_round(did) = 0 then
+      perform bullet_finish(did);
+    end if;
+  end loop;
+end $$;
+
+-- The host stops waiting for Codeforces. Each match whose clock ran out goes to
+-- whoever has an accepted solution, if anyone does, and is a tie otherwise.
+-- Returns how many it ended.
+create or replace function battle_end_wait(bid bigint) returns int language plpgsql as $$
+declare
+  m record;
+  n int := 0;
+begin
+  for m in select b.id, w.side, w.submitted_at
+             from battle_matches b
+             left join lateral (
+               select e.side, e.submitted_at from race_evidence e
+                where e.kind = 'match' and e.id = b.id and e.accepted
+                order by e.submitted_at, e.external_submission_id limit 1) w on true
+            where b.battle_id = bid and b.status = 'active'
+              and b.deadline_at + bell_grace() <= now()
+            order by b.id
+  loop
+    if battle_settle_match(m.id, case when m.side is null then 'timeout' else 'solve' end,
+                           m.side, m.submitted_at) then
+      n := n + 1;
+    end if;
+  end loop;
+  return n;
 end $$;
 
 -- A team that no longer exists can't play, so its open challenges go with it.
@@ -1814,10 +1928,11 @@ create trigger team_duels_inbox_update after update of status on team_duels
 -- A submission in a live duel, contest or match that isn't accepted (yet): being
 -- judged, or rejected. notify_solve announces the accepted ones. No problem in
 -- the payload, because a running match's problem is known only to its players.
-create or replace function notify_attempt() returns trigger language plpgsql as $$
+-- A contest's last results can come after it has finished.
+create or replace function announce_attempt(new submissions) returns void language plpgsql as $$
 begin
   if new.verdict='OK' or new.problem_id is null or new.submitted_at<now()-interval '1 day' then
-    return new;
+    return;
   end if;
   perform pg_notify('standings',json_build_object('type','attempt','guild_id',x.guild_id,'user_id',new.user_id)::text)
   from (
@@ -1835,12 +1950,16 @@ begin
     select c.guild_id from guild_contests c
       join guild_contest_players p on p.contest_id=c.id and p.user_id=new.user_id
       join guild_contest_problems g on g.contest_id=c.id and g.problem_id=new.problem_id
-     where c.status='active' and new.submitted_at>=c.started_at
+     where c.status in ('active','finished') and new.submitted_at between c.started_at and c.ends_at
     union
     select b.guild_id from battle_matches m join battles b on b.id=m.battle_id
      where m.status='active' and new.user_id in (m.a_id,m.b_id)
        and m.problem_id=new.problem_id and new.submitted_at>=m.started_at
   ) x;
+end $$;
+create or replace function notify_attempt() returns trigger language plpgsql as $$
+begin
+  perform announce_attempt(new);
   return new;
 end $$;
 drop trigger if exists attempt_notify on submissions;
@@ -1849,6 +1968,28 @@ create trigger attempt_notify after insert on submissions
 drop trigger if exists attempt_verdict_notify on submissions;
 create trigger attempt_verdict_notify after update of verdict on submissions
   for each row when (old.verdict is distinct from new.verdict) execute function notify_attempt();
+
+-- One that will never get a result: gone from Codeforces, or its account was
+-- unlinked. Nothing may go on saying it is being judged.
+create or replace function unjudged_gone() returns trigger language plpgsql as $$
+declare
+  gid bigint;
+begin
+  for gid in
+    delete from camp_attempts a using camp_rounds r
+     where r.id=a.round_id and r.judge='cf' and a.verdict='TESTING'
+       and a.external_id=old.external_submission_id and a.user_id=old.user_id
+    returning r.guild_id
+  loop
+    perform pg_notify('standings',json_build_object('type','camp','guild_id',gid)::text);
+  end loop;
+  perform announce_attempt(old);
+  return old;
+end $$;
+drop trigger if exists unjudged_gone on submissions;
+create trigger unjudged_gone after delete on submissions
+  for each row when (old.source='cf_api' and (old.verdict is null or old.verdict='TESTING'))
+  execute function unjudged_gone();
 
 -- Draw disjoint topic sets that nobody in the guild has submitted to, solved or not.
 -- With a difficulty range each topic climbs evenly from the lowest to the highest.

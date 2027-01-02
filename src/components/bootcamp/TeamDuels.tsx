@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { armChime, requestNotifyPermission } from "@/lib/alerts";
+import { BELL_GRACE_MS } from "@/lib/arena-rules";
 import type { DuelSide, TeamDuel, TeamOption } from "@/lib/team-duels";
 import {
   ActionButton,
@@ -10,6 +11,7 @@ import {
   fmtClock,
   fmtDur,
   LoadingCard,
+  TimesUp,
   useAct,
   useNow,
   useRaceFloor,
@@ -79,7 +81,12 @@ export default function TeamDuels({ me }: { me: number }) {
 
   // Nothing announces a clock running out, so look again when the next one does.
   const bell = Math.min(
-    ...open.map((d) => Date.parse(d.status === "active" ? d.deadline_at! : d.expires_at)),
+    ...open
+      .map((d) =>
+        d.status === "active" ? Date.parse(d.deadline_at!) + BELL_GRACE_MS : Date.parse(d.expires_at),
+      )
+      // One that is waiting for the judge mustn't hide the next clock.
+      .filter((t) => t + 1000 > now),
   );
   useEffect(() => {
     const wait = bell - Date.now() + 500;
@@ -296,12 +303,13 @@ function Live({
   const items = useMemo(() => feed(duel), [duel]);
   useFeedAlerts(items, { push, notify: alerts.enabled, title: "Team duel" });
   const [cooling, setCooling] = useState(false);
+  const left = Date.parse(duel.deadline_at!) - now;
   const current = duel.rounds.find((r) => !r.closed_at);
   return (
     <VersusCard duel={duel}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Terms duel={duel} />
-        <BigClock ms={Date.parse(duel.deadline_at!) - now} />
+        {left > 0 ? <BigClock ms={left} /> : <TimesUp attempts={duel.attempts} />}
       </div>
       {current && (
         <a

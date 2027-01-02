@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ActionButton, BigClock, fmtClock, fmtDur, slotLetter, useNow } from "./arena-ui";
+import { ActionButton, BigClock, endedJudging, fmtClock, fmtDur, slotLetter, useNow } from "./arena-ui";
 import { StatusPill } from "./BattlesPanel";
 import { useGuildFetch } from "./GuildLive";
 import { Avatar, Crown, Medal, shortName } from "./guild-ui";
@@ -303,9 +303,10 @@ function ContestBoardView({
 }) {
   const { players, problems } = contest;
   const startMs = contest.started_at ? new Date(contest.started_at).getTime() : null;
-  // First place is only a win once the clock has stopped and something was solved.
+  // First place is only a win once the clock has stopped, every result is in and
+  // something was solved.
   const winnerId =
-    contest.status === "finished" && players[0]?.solved > 0 ? players[0].user_id : null;
+    contest.status === "finished" && contest.judging === 0 && players[0]?.solved > 0 ? players[0].user_id : null;
   const board = { players, problems, startMs, meId, winnerId };
   return (
     <div>
@@ -326,6 +327,11 @@ function ContestBoardView({
       >
         {remainingMs != null && <BigClock ms={remainingMs} />}
       </ContestTitle>
+      {contest.judging > 0 && (
+        <p role="status" className="mt-2 text-sm font-medium">
+          {endedJudging(contest.judging)}
+        </p>
+      )}
       <WideBoard {...board} />
       <NarrowBoard {...board} />
       {contest.attempts && (

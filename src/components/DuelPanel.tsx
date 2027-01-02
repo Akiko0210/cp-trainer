@@ -6,6 +6,7 @@ import {
   fmtClock,
   fmtDur,
   LoadingCard,
+  TimesUp,
   useAct,
   useNow,
   useRaceFloor,
@@ -20,6 +21,7 @@ import { Card, Label } from "./ui";
 import { useGuildData } from "./useGuildData";
 import { armChime, requestNotifyPermission } from "@/lib/alerts";
 import type { Duel } from "@/lib/arena-queries";
+import { BELL_GRACE_MS } from "@/lib/arena-rules";
 
 /*
   Duels: challenge a guildmate. Classic — both get the same unseen problem,
@@ -44,6 +46,8 @@ type Member = {
 
 type DuelState = {
   duel: Duel | null;
+  /** Mine whose time is up and that wait for the judge. */
+  waiting: Duel[];
   recent: Duel[];
   members: Member[];
   detectable: boolean;
@@ -113,11 +117,14 @@ export default function DuelPanel({
   const remaining = deadlineMs === null ? null : deadlineMs - now;
   useEffect(() => {
     if (!ticking || deadlineMs === null) return;
-    const wait = deadlineMs - Date.now() + 500;
+    const grace = duel?.status === "active" ? BELL_GRACE_MS : 0;
+    const wait = deadlineMs + grace - Date.now() + 500;
     if (wait <= 0) return;
     const t = setTimeout(() => void load(), wait);
     return () => clearTimeout(t);
-  }, [ticking, deadlineMs, load]);
+  }, [ticking, deadlineMs, duel?.status, load]);
+  // Nothing left to do in it but wait for the judge, so it holds nobody up.
+  const timesUp = duel?.status === "active" && remaining !== null && remaining <= 0;
 
   const members = state?.members;
   const faces = useMemo<Faces>(
@@ -146,6 +153,7 @@ export default function DuelPanel({
 
   // The one on screen above is not repeated in the list.
   const recent = state.recent.filter((d) => d.id !== duel?.id).slice(0, 6);
+  const waiting = state.waiting.filter((d) => d.id !== duel?.id);
   const versus = duel && <DuelVersus duel={duel} meId={meId} faces={faces} />;
 
   return (
@@ -157,29 +165,6 @@ export default function DuelPanel({
             mirror, and nothing is watching it right now.
           </p>
         )}
-
-        {/* ---- no duel: pick a victim, pick a mode. Hidden rather than removed
-             during one, so the last choices are still there for a rematch. ---- */}
-        <div hidden={!!duel}>
-          <DuelForm
-            label="Choose an opponent"
-            options={state.members.map((m) => ({
-              value: String(m.user_id),
-              label: m.display_name ?? m.github_login ?? m.cf_handle,
-              hint: m.cf_rating ? String(m.cf_rating) : undefined,
-            }))}
-            disabled={busy || !state.detectable}
-            onSend={(id, options) => {
-              arm();
-              void act("/api/guild/duels", { opponent_id: id, ...options });
-            }}
-          />
-          {state.members.length === 0 && (
-            <p className="mt-2 text-xs text-muted">
-              Nobody else with a linked handle yet — duels need two.
-            </p>
-          )}
-        </div>
 
         {/* ---- pending ---- */}
         {duel?.status === "pending" && (
@@ -268,9 +253,13 @@ export default function DuelPanel({
               <p className="text-sm">
                 You vs <strong>{rival?.name}</strong> — first AC wins.
               </p>
-              <span className="num text-lg font-semibold" title="Time left">
-                {fmtClock(remaining ?? 0)}
-              </span>
+              {timesUp ? (
+                <TimesUp attempts={duel.attempts ?? []} />
+              ) : (
+                <span className="num text-lg font-semibold" title="Time left">
+                  {fmtClock(remaining ?? 0)}
+                </span>
+              )}
             </div>
             <div className="mt-3">{versus}</div>
             <a
@@ -397,6 +386,40 @@ export default function DuelPanel({
             </div>
           </div>
         )}
+
+        {/* ---- no duel: pick a victim, pick a mode. Hidden rather than removed
+             during one, so the last choices are still there for a rematch. One that
+             only waits for the judge leaves you free to start the next. ---- */}
+        <div hidden={!!duel && !timesUp} className={timesUp ? "mt-5 border-t border-line pt-5" : ""}>
+          <DuelForm
+            label="Choose an opponent"
+            options={state.members.map((m) => ({
+              value: String(m.user_id),
+              label: m.display_name ?? m.github_login ?? m.cf_handle,
+              hint: m.cf_rating ? String(m.cf_rating) : undefined,
+            }))}
+            disabled={busy || !state.detectable}
+            onSend={(id, options) => {
+              arm();
+              void act("/api/guild/duels", { opponent_id: id, ...options });
+            }}
+          />
+          {state.members.length === 0 && (
+            <p className="mt-2 text-xs text-muted">
+              Nobody else with a linked handle yet — duels need two.
+            </p>
+          )}
+        </div>
+
+        {waiting.map((d) => (
+          <p key={d.id} className="mt-3 text-sm text-muted">
+            Your duel with{" "}
+            <strong className="text-ink">
+              {d.challenger_id === meId ? d.opponent_name : d.challenger_name}
+            </strong>
+            : time&apos;s up, judging the last submission…
+          </p>
+        ))}
 
         {error && (
           <p role="alert" className="mt-3 text-sm text-wa">

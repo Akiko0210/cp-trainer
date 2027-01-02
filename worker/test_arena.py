@@ -29,6 +29,9 @@ What it guards:
   * The clocks: a scheduled battle opens with everyone queued in join order,
     fewer than two players cancels it, the bell closes it, and closing ends
     once the last match settles.
+  * Slow judging: nothing is decided while a submission sent in time has no
+    result, the earlier of two solutions wins whichever result came first, and
+    the loop goes on, slowly, until the last result is in.
   * The inbox (007): every duel transition writes exactly the rows it should,
     to exactly the people it should, once — and a withdrawal writes none.
 """
@@ -49,6 +52,8 @@ CONTEST_ID = 999_000_002
 HANDLE_PREFIX = "__test_arena_"
 SLUG = "__test-arena__"
 FAILURES: list[str] = []
+# bell_grace() in the schema.
+GRACE = timedelta(seconds=15)
 
 
 # --- assertions -------------------------------------------------------------
@@ -261,7 +266,7 @@ def test_bullet_rounds(conn, fx) -> None:
     t = now()
     submit(conn, u2, r1["problem_id"], t)
     submit(conn, u1, r1["problem_id"], t + timedelta(seconds=3))
-    arena._settle_bullet(conn)
+    arena._sweep(conn)
     r1 = row(conn, "select * from duel_rounds where duel_id = %s and round_no = 1", did)
     check("round 1 closed", r1["closed_at"] is not None, True)
     check("round 1 to the first AC", r1["winner_id"], u2)
@@ -276,7 +281,7 @@ def test_bullet_rounds(conn, fx) -> None:
     t = now()
     submit(conn, u1, r2["problem_id"], t, sub_id=20_000_002)
     submit(conn, u2, r2["problem_id"], t, sub_id=20_000_001)
-    arena._settle_bullet(conn)
+    arena._sweep(conn)
     r2 = row(conn, "select * from duel_rounds where duel_id = %s and round_no = 2", did)
     check("same second: lower submission id takes it", r2["winner_id"], u2)
     check("round 3 opened", row(conn, "select count(*) as n from duel_rounds where duel_id = %s", did)["n"], 3)
@@ -293,7 +298,7 @@ def test_bullet_bell(conn, fx) -> None:
     def scenario(rounds, expect_winner, label):
         did = make_bullet(conn, fx, u1, u2)
         run(conn, "update duels set status = 'active', started_at = now() - interval '11 minutes',"
-                  " deadline_at = now() - interval '1 second' where id = %s", did)
+                  " deadline_at = now() - interval '16 seconds' where id = %s", did)
         for n, (winner, pts) in enumerate(rounds, start=1):
             run(conn, "insert into duel_rounds (duel_id, round_no, problem_id, target_rating, points,"
                       " winner_id, won_at, closed_at)"
@@ -336,7 +341,7 @@ def test_bullet_exhausted(conn, fx) -> None:
     run(conn, "insert into duel_rounds (duel_id, round_no, problem_id, target_rating, points,"
               " winner_id, won_at, closed_at) values (%s, 1, %s, 1000, 1200, %s, now(), now())",
         did, fx["problems"][1200], u6)
-    arena._settle_bullet(conn)
+    arena._sweep(conn)
     d = row(conn, "select status, finish_reason, winner_id from duels where id = %s", did)
     check("ends on points when nothing is left", (d["status"], d["finish_reason"], d["winner_id"]),
           ("finished", "timeout", u6))
@@ -425,7 +430,7 @@ def test_battle_start_and_matchmaking(conn, fx) -> None:
     t = now()
     submit(conn, u1, m1["problem_id"], t)
     submit(conn, u2, m1["problem_id"], t + timedelta(seconds=1))
-    arena._settle_battles(conn)
+    arena._sweep(conn)
     m1 = row(conn, "select * from battle_matches where id = %s", m1["id"])
     check("match 1 solved", (m1["status"], m1["finish_reason"], m1["winner_id"]), ("finished", "solve", u1))
     check("winning_submitted_at is the judge's clock", m1["winning_submitted_at"], t)
@@ -437,7 +442,7 @@ def test_battle_start_and_matchmaking(conn, fx) -> None:
           [u for u, p in ps.items() if p["state"] == "eliminated"], [])
 
     # Match 2 runs out of time: a tie.
-    run(conn, "update battle_matches set deadline_at = now() - interval '1 second' where id = %s", m2["id"])
+    run(conn, "update battle_matches set deadline_at = now() - interval '16 seconds' where id = %s", m2["id"])
     arena._sweep(conn)
     m2 = row(conn, "select * from battle_matches where id = %s", m2["id"])
     check("match 2 timed out", (m2["status"], m2["finish_reason"], m2["winner_id"]), ("finished", "timeout", None))
@@ -481,7 +486,7 @@ def test_knockout(conn, fx) -> None:
     arena._matchmake(conn)
     m = matches_of(conn, bid, "active")[0]
     submit(conn, u2, m["problem_id"], now())
-    arena._settle_battles(conn)
+    arena._sweep(conn)
     ps = players_of(conn, bid)
     check("loser alone at tier 1 is out", (ps[u4]["state"], ps[u4]["tier"]), ("eliminated", 1))
     check_true("eliminated_at stamped", ps[u4]["eliminated_at"] is not None)
@@ -508,7 +513,7 @@ def test_knockout(conn, fx) -> None:
     arena._matchmake(conn)
     m = matches_of(conn, bid, "active")[0]
     submit(conn, u3, m["problem_id"], now())
-    arena._settle_battles(conn)
+    arena._sweep(conn)
     b = row(conn, "select status, champion_id, finished_at from battles where id = %s", bid)
     check("one left ends it early", (b["status"], b["champion_id"]), ("finished", u3))
     check_true("finished_at stamped", b["finished_at"] is not None)
@@ -545,7 +550,7 @@ def test_battle_clocks(conn, fx) -> None:
 
     m = matches_of(conn, bid, "active")[0]
     submit(conn, u2, m["problem_id"], now())
-    arena._settle_battles(conn)
+    arena._sweep(conn)
     arena._sweep(conn)
     b = row(conn, "select status, champion_id from battles where id = %s", bid)
     check("last match settled: finished", b["status"], "finished")
@@ -577,7 +582,8 @@ def test_status(conn, fx) -> None:
           sorted([u1, u2, fx["users"][2], fx["users"][3]]))
     st = arena._status(conn, set())
     deadline = row(conn, "select deadline_at from duels where id = %s", did)["deadline_at"]
-    check("the next bell is the earliest one", st.next_wake, deadline)
+    check("the next bell is the earliest one, and the time a submission needs to arrive",
+          st.next_wake, deadline + GRACE)
     run(conn, "delete from duels where id = %s", did)
     run(conn, "delete from battles where id = %s", bid)
 
@@ -601,7 +607,7 @@ def test_team_duel(conn, fx) -> None:
     roster = arena._refresh(conn, set())
     check("live, with nobody watching", (roster.live, roster.racing), (True, True))
     check("wakes for the bell", roster.next_wake,
-          row(conn, "select deadline_at from team_duels where id = %s", did)["deadline_at"])
+          row(conn, "select deadline_at from team_duels where id = %s", did)["deadline_at"] + GRACE)
     check("both teams are watched", sorted(p.id for p in roster.players), sorted(users[:4]))
 
     r1 = row(conn, "select problem_id from team_duel_rounds where duel_id = %s", did)
@@ -612,13 +618,238 @@ def test_team_duel(conn, fx) -> None:
     check("round 2 opened in the same pass",
           row(conn, "select count(*) as n from team_duel_rounds where duel_id = %s and closed_at is null", did)["n"], 1)
 
-    run(conn, "update team_duels set deadline_at = now() - interval '1 second' where id = %s", did)
+    run(conn, "update team_duels set deadline_at = now() - interval '16 seconds' where id = %s", did)
     roster = arena._refresh(conn, set())
     d = row(conn, "select status, winner_team from team_duels where id = %s", did)
     check("the bell ends it on points", (d["status"], d["winner_team"]), ("finished", sides[0]))
     check("and the loop can sleep", roster.live, False)
     run(conn, "delete from camp_teams where id = any(%s)", sides)
     run(conn, "delete from submissions where user_id = any(%s)", users)
+
+
+def make_classic(conn, fx, a: int, b: int, problem: int, ended_s: float, started_s: float = 2700) -> int:
+    """A classic duel whose clock ended `ended_s` seconds ago (negative: still on)."""
+    did = row(conn, "insert into duels (guild_id, challenger_id, opponent_id, expires_at, mode, duration_s,"
+                    " status, problem_id, started_at, deadline_at)"
+                    " values (%s, %s, %s, now(), 'classic', 2700, 'active', %s,"
+                    " now() - make_interval(secs => %s), now() - make_interval(secs => %s)) returning id",
+              fx["guild"], a, b, problem, started_s, ended_s)["id"]
+    conn.commit()
+    return did
+
+
+def judge(conn, sub_id: int, verdict: str) -> None:
+    run(conn, "update submissions set verdict = %s where external_submission_id = %s", verdict, sub_id)
+
+
+def result_of(conn, did: int) -> tuple:
+    d = row(conn, "select status, finish_reason, winner_id from duels where id = %s", did)
+    return d["status"], d["finish_reason"], d["winner_id"]
+
+
+def test_slow_judging_duels(conn, fx) -> None:
+    print("slow judging: duels wait for what was sent in time")
+    u1, u2 = fx["users"][:2]
+    pid = fx["problems"][1000]
+    playing = ("active", None, None)
+
+    def clear(did):
+        run(conn, "delete from duels where id = %s", did)
+        run(conn, "delete from submissions where user_id in (%s, %s)", u1, u2)
+
+    did = make_classic(conn, fx, u1, u2, pid, ended_s=10)
+    arena._sweep(conn)
+    check("nothing ends for 15 seconds after the clock", result_of(conn, did), playing)
+    submit(conn, u1, pid, now() - timedelta(seconds=12))
+    arena._sweep(conn)
+    check("a solve that arrives in those seconds wins", result_of(conn, did), ("finished", "solve", u1))
+    clear(did)
+
+    for verdict in (None, "TESTING"):
+        did = make_classic(conn, fx, u1, u2, pid, ended_s=3600, started_s=6300)
+        submit(conn, u1, pid, now() - timedelta(seconds=3700), verdict, sub_id=40_000_001)
+        arena._sweep(conn)
+        check(f"still judging ({verdict}): waits, an hour later too", result_of(conn, did), playing)
+        judge(conn, 40_000_001, "OK")
+        arena._sweep(conn)
+        check("accepted late: it wins", result_of(conn, did), ("finished", "solve", u1))
+        clear(did)
+
+    did = make_classic(conn, fx, u1, u2, pid, ended_s=60)
+    submit(conn, u1, pid, now() - timedelta(seconds=70), None, sub_id=40_000_002)
+    submit(conn, u2, pid, now() - timedelta(seconds=65), None, sub_id=40_000_003)
+    judge(conn, 40_000_002, "WRONG_ANSWER")
+    arena._sweep(conn)
+    check("one rejected, one still judging: waits", result_of(conn, did), playing)
+    judge(conn, 40_000_003, "WRONG_ANSWER")
+    arena._sweep(conn)
+    check("all rejected: a draw", result_of(conn, did), ("finished", "timeout", None))
+    clear(did)
+
+    did = make_classic(conn, fx, u1, u2, pid, ended_s=60)
+    submit(conn, u1, pid, now() - timedelta(seconds=30), None)
+    submit(conn, u2, fx["problems"][1100], now() - timedelta(seconds=90), None)
+    submit(conn, fx["users"][2], pid, now() - timedelta(seconds=90), None)
+    arena._sweep(conn)
+    check("sent too late, another problem, somebody else: no wait",
+          result_of(conn, did), ("finished", "timeout", None))
+    run(conn, "delete from submissions where user_id = %s", fx["users"][2])
+    clear(did)
+
+    did = make_classic(conn, fx, u1, u2, pid, ended_s=60)
+    submit(conn, u1, pid, now() - timedelta(seconds=70), None)
+    run(conn, "delete from submissions where user_id = %s", u1)
+    arena._sweep(conn)
+    check("a submission that is gone is not waited for", result_of(conn, did), ("finished", "timeout", None))
+    clear(did)
+
+    print("slow judging: the earlier solution wins, whichever result comes first")
+    did = make_classic(conn, fx, u1, u2, pid, ended_s=-600, started_s=600)
+    submit(conn, u1, pid, now() - timedelta(seconds=50), None, sub_id=40_000_010)
+    submit(conn, u2, pid, now() - timedelta(seconds=40), "OK", sub_id=40_000_011)
+    submit(conn, u1, pid, now() - timedelta(seconds=30), "OK", sub_id=40_000_012)
+    arena._sweep(conn)
+    check("no winner while the earlier one is judging", result_of(conn, did), playing)
+    judge(conn, 40_000_010, "WRONG_ANSWER")
+    arena._sweep(conn)
+    check("rejected: the second in line wins, not the third", result_of(conn, did), ("finished", "solve", u2))
+    clear(did)
+
+    did = make_classic(conn, fx, u1, u2, pid, ended_s=-600, started_s=600)
+    submit(conn, u1, pid, now() - timedelta(seconds=50), None, sub_id=40_000_020)
+    submit(conn, u2, pid, now() - timedelta(seconds=40), "OK")
+    judge(conn, 40_000_020, "OK")
+    arena._sweep(conn)
+    check("accepted: the earlier one wins", result_of(conn, did), ("finished", "solve", u1))
+    clear(did)
+
+    did = make_classic(conn, fx, u1, u2, pid, ended_s=-600, started_s=600)
+    submit(conn, u1, pid, now() - timedelta(seconds=50), None)
+    submit(conn, u1, pid, now() - timedelta(seconds=40), "OK")
+    submit(conn, u2, pid, now() - timedelta(seconds=30), None)
+    arena._sweep(conn)
+    check("only the other side's earlier one holds it up", result_of(conn, did), ("finished", "solve", u1))
+    clear(did)
+
+    print("slow judging: bullet")
+    did = make_bullet(conn, fx, u1, u2)
+    run(conn, "update duels set status = 'active', started_at = now() - interval '11 minutes',"
+              " deadline_at = now() - interval '1 minute' where id = %s", did)
+    run(conn, "insert into duel_rounds (duel_id, round_no, problem_id, target_rating, points, opened_at)"
+              " values (%s, 1, %s, 1000, 1000, now() - interval '11 minutes')", did, pid)
+    submit(conn, u2, pid, now() - timedelta(seconds=90), None, sub_id=40_000_030)
+    arena._sweep(conn)
+    check("the last round waits", result_of(conn, did), playing)
+    judge(conn, 40_000_030, "OK")
+    arena._sweep(conn)
+    check("its points count, and the duel ends", result_of(conn, did), ("finished", "timeout", u2))
+    check("no round opens after the bell",
+          row(conn, "select count(*) as n from duel_rounds where duel_id = %s", did)["n"], 1)
+    clear(did)
+
+
+def test_slow_judging_battle(conn, fx) -> None:
+    print("slow judging: a battle match waits, and the host can end that")
+    u1, u2, u3, u4 = fx["users"][:4]
+
+    def one_match():
+        bid = make_battle(conn, fx, [u1, u2], status="active")
+        queue(conn, bid, u1, u2)
+        arena._matchmake(conn)
+        m = matches_of(conn, bid, "active")[0]
+        run(conn, "update battle_matches set started_at = now() - interval '31 minutes',"
+                  " deadline_at = now() - interval '1 minute' where id = %s", m["id"])
+        return bid, m
+
+    def end(mid):
+        m = row(conn, "select status, finish_reason, winner_id from battle_matches where id = %s", mid)
+        return m["status"], m["finish_reason"], m["winner_id"]
+
+    def clear(bid):
+        run(conn, "delete from battles where id = %s", bid)
+        run(conn, "delete from submissions where user_id in (%s, %s)", u1, u2)
+
+    bid, m = one_match()
+    submit(conn, u1, m["problem_id"], now() - timedelta(seconds=90), None, sub_id=41_000_001)
+    run(conn, "update battles set ends_at = now() - interval '30 seconds' where id = %s", bid)
+    arena._sweep(conn)
+    check("the match waits", end(m["id"]), ("active", None, None))
+    check("and so does the end of the battle",
+          row(conn, "select status from battles where id = %s", bid)["status"], "closing")
+    judge(conn, 41_000_001, "OK")
+    arena._sweep(conn)
+    check("the late solve wins it", end(m["id"]), ("finished", "solve", u1))
+    check("and the battle ends", row(conn, "select status from battles where id = %s", bid)["status"], "finished")
+    clear(bid)
+
+    bid, m = one_match()
+    submit(conn, u1, m["problem_id"], now() - timedelta(seconds=90), None)
+    check("ending the wait with nothing accepted", row(conn, "select battle_end_wait(%s) as n", bid)["n"], 1)
+    conn.commit()
+    check("is a tie", end(m["id"]), ("finished", "timeout", None))
+    clear(bid)
+
+    bid, m = one_match()
+    submit(conn, u1, m["problem_id"], now() - timedelta(seconds=90), None)
+    submit(conn, u2, m["problem_id"], now() - timedelta(seconds=80), "OK")
+    arena._sweep(conn)
+    check("an accepted one waits behind the earlier one", end(m["id"])[0], "active")
+    row(conn, "select battle_end_wait(%s) as n", bid)
+    conn.commit()
+    check("ending the wait gives it the match", end(m["id"]), ("finished", "solve", u2))
+    clear(bid)
+
+    bid, m = one_match()
+    run(conn, "update battle_matches set deadline_at = now() - interval '5 seconds' where id = %s", m["id"])
+    check("nothing to end before the clock is out", row(conn, "select battle_end_wait(%s) as n", bid)["n"], 0)
+    conn.commit()
+    clear(bid)
+
+
+def test_slow_judging_loop(conn, fx) -> None:
+    print("slow judging: what the loop does meanwhile")
+    u1, u2 = fx["users"][:2]
+    pid = fx["problems"][1000]
+
+    def state():
+        r = arena._refresh(conn, set())
+        return r.live, r.racing, r.waiting
+
+    did = make_classic(conn, fx, u1, u2, pid, ended_s=30)
+    submit(conn, u1, pid, now() - timedelta(seconds=40), None)
+    check("looks as often as ever for a minute", state(), (True, True, False))
+    run(conn, "update duels set deadline_at = now() - interval '2 minutes' where id = %s", did)
+    run(conn, "update submissions set submitted_at = now() - interval '3 minutes' where user_id = %s", u1)
+    roster = arena._refresh(conn, set())
+    check("then it only waits", (roster.live, roster.racing, roster.waiting), (True, True, True))
+    check("for the players", sorted(p.id for p in roster.players), sorted([u1, u2]))
+    check("with nothing to wake for", roster.next_wake, None)
+    check_true("and doesn't ask the database again until something happens", not arena._due(roster, 0))
+    run(conn, "update duels set started_at = now() - interval '2 days',"
+              " deadline_at = now() - interval '25 hours' where id = %s", did)
+    run(conn, "update submissions set submitted_at = now() - interval '26 hours' where user_id = %s", u1)
+    check("after a day it sleeps, and the regular sync takes over", state()[0], False)
+    check("with the duel still open", result_of(conn, did)[0], "active")
+    run(conn, "delete from duels where id = %s", did)
+    run(conn, "delete from submissions where user_id = %s", u1)
+
+    cid = row(conn, "insert into guild_contests (guild_id, name, status, problem_count, rating_min, rating_max,"
+                    " duration_s, started_at, ends_at) values (%s, 'late', 'active', 1, 1000, 1000, 600,"
+                    " now() - interval '11 minutes', now() - interval '20 seconds') returning id",
+              fx["guild"])["id"]
+    run(conn, "insert into guild_contest_problems values (%s, %s, 0)", cid, pid)
+    run(conn, "insert into guild_contest_players (contest_id, user_id) values (%s, %s)", cid, u1)
+    roster = arena._refresh(conn, set())
+    check("a contest ends on time", row(conn, "select status from guild_contests where id = %s", cid)["status"],
+          "finished")
+    check("its last submissions are still looked for",
+          (roster.racing, roster.waiting, [p.id for p in roster.players]), (True, False, [u1]))
+    run(conn, "update guild_contests set ends_at = now() - interval '2 minutes' where id = %s", cid)
+    check("nothing judging: done", state()[0], False)
+    submit(conn, u1, pid, now() - timedelta(minutes=3), None)
+    check("one still judging: waits", state(), (True, True, True))
+    run(conn, "delete from guild_contests where id = %s", cid)
+    run(conn, "delete from submissions where user_id = %s", u1)
 
 
 def inbox(conn, uid: int, did: int) -> list[str]:
@@ -709,6 +940,9 @@ async def main() -> int:
             test_battle_clocks(conn, fx)
             test_status(conn, fx)
             test_team_duel(conn, fx)
+            test_slow_judging_duels(conn, fx)
+            test_slow_judging_battle(conn, fx)
+            test_slow_judging_loop(conn, fx)
             test_inbox(conn, fx)
         finally:
             conn.rollback()

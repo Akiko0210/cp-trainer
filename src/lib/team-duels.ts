@@ -12,7 +12,7 @@ import { one, q } from "./db";
 /*
   Team duels: two Bootcamp teams, one race.
 
-  The rules live in the schema (team_duel_accept, team_duel_settle and
+  The rules live in the schema (team_duel_accept, arena_settle and
   team_duel_finish), where the worker and this app share them. This module reads
   the state and makes the moves a person can make. Any member may move for their
   team: whoever is on it now while a challenge waits, and whoever is playing once

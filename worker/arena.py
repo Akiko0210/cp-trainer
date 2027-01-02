@@ -28,6 +28,10 @@ verdict. Its author is then asked about directly once a minute until it has
 one. What is still unjudged is read back from the database with the roster, so
 a restart doesn't forget it. After a day the regular sync takes over.
 
+A race isn't decided while a submission sent in time could still change it, so
+it can go on waiting after its clock has ended. Once that is all there is to do,
+looks go out about once a minute per person.
+
 Dormancy is the design constraint, not an optimisation: a scale-to-zero
 database bills on "is anything connected". So no connection is held between
 looks. The database is used to load who is racing (at the start, on a poke, and
@@ -125,6 +129,8 @@ class Roster:
     live: bool = False
     # Something other than a marathon is on, so it goes on with nobody watching.
     racing: bool = False
+    # Every clock has ended, and only late results are awaited.
+    waiting: bool = False
     next_wake: datetime | None = None
     players: list[Player] = field(default_factory=list)
     # The players' submissions from the last day that have no verdict yet, as
@@ -207,7 +213,7 @@ async def _loop() -> None:
             retry = RETRY_S
             # Interruptible: a poke ends it. The CF lock still meters every
             # call, so a hammered poke can't make this any faster.
-            await _wait(began + _interval() - time.monotonic())
+            await _wait(began + _interval(roster) - time.monotonic())
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -271,7 +277,11 @@ def _due(roster: Roster, loaded: float) -> bool:
     return not roster.racing
 
 
-def _interval() -> float:
+def _interval(roster: Roster) -> float:
+    if roster.waiting:
+        # A look asks about one person, and each should be asked once a minute.
+        people = len({uid for uid, _ in _memory.unjudged})
+        return max(SLOW_INTERVAL_S, ASK_AGAIN_S / max(1, people))
     refused = cf_api.last_refused
     if refused is not None and time.monotonic() - refused < SLOW_FOR_S:
         return max(SLOW_INTERVAL_S, POLL_INTERVAL_S)
@@ -412,9 +422,6 @@ def _save(roster: Roster, news: dict[int, list[dict]], viewers: set[int]) -> Ros
                 if p.id in news and sync._still_bound(cur, p.id, p.handle):
                     sync.write_page(cur, p.id, news[p.id], topic_ids)
         conn.commit()
-        _settle_duels(conn)
-        _settle_bullet(conn)
-        _settle_battles(conn)
         return _refresh(conn, viewers)
 
 
@@ -431,8 +438,6 @@ def _refresh(conn, viewers: set[int]) -> Roster:
     _sweep(conn)
     # After the sweep: a battle that just went active has everyone queued.
     _matchmake(conn)
-    # A bullet duel the app started but never opened round one for.
-    _settle_bullet(conn)
     roster = _status(conn, viewers)
     roster.weekly = weekly
     if roster.live:
@@ -445,6 +450,20 @@ def _refresh(conn, viewers: set[int]) -> Roster:
 # the guild may enter one by submitting, except a sprint, which registers.
 _ROUND_ON = """r.judge='cf' and not r.cancelled
     and now()>=r.starts and now()<r.ends+interval '3 minutes'"""
+# A race whose clock ran out is still looked at often for a minute, which is what
+# judging normally takes. After that, and for at most a day, only now and then.
+_IN_PLAY = "interval '1 minute'"
+_GIVE_UP = "interval '1 day'"
+# Ended, with a submission sent in time that has no result yet.
+_CONTEST_JUDGING = f"""c.status = 'finished' and c.ends_at > now() - {_GIVE_UP}
+    and exists (select from guild_contest_players jp
+                  join guild_contest_problems jg on jg.contest_id = jp.contest_id
+                  join submissions js on js.user_id = jp.user_id and js.problem_id = jg.problem_id
+                   and js.submitted_at between c.started_at and c.ends_at
+                 where jp.contest_id = c.id and js.source = 'cf_api'
+                   and (js.verdict is null or js.verdict = 'TESTING'))"""
+_ROUND_JUDGING = f"""r.judge = 'cf' and not r.cancelled and a.verdict = 'TESTING'
+    and a.sent < r.ends and r.ends <= now() and a.sent > now() - {_GIVE_UP}"""
 _WATCHED = """exists(select from guild_memberships v
     where v.guild_id=r.guild_id and v.user_id=any(%(viewers)s))"""
 
@@ -463,7 +482,15 @@ def _players(conn, viewers: set[int]) -> list[Player]:
                   join team_duels td on td.id = tp.duel_id and td.status = 'active'
                 union all
                 select gp.user_id, c.started_at from guild_contest_players gp
-                  join guild_contests c on c.id = gp.contest_id and c.status = 'active'
+                  join guild_contests c on c.id = gp.contest_id
+                 where c.status = 'active'
+                    or c.status = 'finished' and c.ends_at > now() - {_IN_PLAY}
+                union all
+                select gp.user_id, null from guild_contest_players gp
+                  join guild_contests c on c.id = gp.contest_id where {_CONTEST_JUDGING}
+                union all
+                select a.user_id, null from camp_attempts a
+                  join camp_rounds r on r.id = a.round_id where {_ROUND_JUDGING}
                 union all
                 select unnest(array[a_id, b_id]), started_at
                   from battle_matches where status = 'active'
@@ -514,13 +541,24 @@ def _status(conn, viewers: set[int]) -> Roster:
     with conn.cursor() as cur:
         cur.execute(
             f"""
+            with clocks as (
+              select deadline_at as ends, true as held from duels where status = 'active'
+              union all select deadline_at, true from team_duels where status = 'active'
+              union all select deadline_at, true from battle_matches where status = 'active'
+              -- A contest ends on time, and its last submissions arrive after that.
+              union all select ends_at, false from guild_contests
+                where status = 'active'
+                   or status = 'finished' and ends_at > now() - {_IN_PLAY}
+            )
             select
-              (exists (select 1 from duels where status = 'active')
-                or exists (select 1 from team_duels where status = 'active')
-                or exists (select 1 from guild_contests where status = 'active')
-                or exists (select 1 from battle_matches where status = 'active')
+              (exists (select from clocks where ends > now() - {_IN_PLAY})
                 or exists (select from camp_rounds r where r.mode <> 'marathon' and {_ROUND_ON})
               ) as racing,
+              (exists (select from clocks where ends > now() - {_GIVE_UP})
+                or exists (select from guild_contests c where {_CONTEST_JUDGING})
+                or exists (select from camp_attempts a
+                             join camp_rounds r on r.id = a.round_id where {_ROUND_JUDGING})
+              ) as waiting,
               exists (select from camp_rounds r
                        where r.mode = 'marathon' and {_ROUND_ON} and {_WATCHED}) as marathon,
               (select min(t) from (
@@ -528,131 +566,33 @@ def _status(conn, viewers: set[int]) -> Roster:
                  union all select ends_at from battles where status = 'active'
                  union all select starts from camp_rounds where not cancelled and starts > now()
               ) w) as wake,
-              -- Bells that matter only to a loop that is running anyway.
+              -- Bells that matter only to a loop that is running anyway. One that
+              -- has passed and left its race waiting is not a moment to wake for.
               (select min(t) from (
-                 select deadline_at as t from duels where status = 'active'
-                 union all select deadline_at from team_duels where status = 'active'
-                 union all select ends_at from guild_contests where status = 'active'
-                 union all select deadline_at from battle_matches where status = 'active'
+                 select ends + case when held then bell_grace() else interval '0' end as t from clocks
+                 union all select ends + {_IN_PLAY} from clocks
                  union all select r.ends + interval '3 minutes' from camp_rounds r where {_ROUND_ON}
-              ) b) as bell
+              ) b where t > now()) as bell
             """,
             {"viewers": list(viewers)},
         )
         row = cur.fetchone()
-    live = bool(row["racing"] or row["marathon"])
+    live = bool(row["racing"] or row["waiting"] or row["marathon"])
     times = [t for t in (row["wake"], row["bell"] if live else None) if t is not None]
-    return Roster(live=live, racing=bool(row["racing"]), next_wake=min(times, default=None))
+    return Roster(
+        live=live,
+        racing=bool(row["racing"] or row["waiting"]),
+        waiting=not row["racing"] and not row["marathon"],
+        next_wake=min(times, default=None),
+    )
 
 
 def _sweep(conn) -> None:
-    """Every clock-driven transition — arena_sweep() in the schema, shared
-    with the app's lazy per-request sweep so the two can never disagree. It also
-    settles team duels: the solves _save() has just written decide them here."""
+    """Settle every race that has a winner, then every clock-driven transition:
+    arena_sweep() in the schema, shared with the app's lazy per-request sweep so
+    the two can never disagree. What _save() has just written decides races here."""
     with conn.cursor() as cur:
         cur.execute("select arena_sweep(null::bigint)")
-    conn.commit()
-
-
-def _settle_duels(conn) -> None:
-    """Declare classic duel winners from the mirror.
-
-    The race is decided on the judge's own clock (submitted_at), tie-broken by
-    CF submission id — never on when this loop happened to fetch, which would
-    make the winner depend on polling order."""
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            update duels d set
-              status = 'finished', finish_reason = 'solve',
-              winner_id = w.user_id, winning_submitted_at = w.submitted_at,
-              finished_at = now()
-            from (
-              select distinct on (d2.id)
-                     d2.id, s.user_id, s.submitted_at
-              from duels d2
-              join submissions s on s.problem_id = d2.problem_id
-                and s.user_id in (d2.challenger_id, d2.opponent_id)
-                and s.verdict = 'OK'
-                and s.submitted_at >= d2.started_at
-                and s.submitted_at <= d2.deadline_at
-              where d2.status = 'active' and d2.mode = 'classic'
-              order by d2.id, s.submitted_at, s.external_submission_id
-            ) w
-            where d.id = w.id and d.status = 'active'
-            """
-        )
-    conn.commit()
-
-
-def _settle_bullet(conn) -> None:
-    """Close the round in play on its first OK and open the next one.
-
-    Same rule as classic: the judge's clock, tie-broken by submission id.
-    Close and open commit together so nobody ever sees "round over, nothing to
-    solve". bullet_open_round returns 0 when the catalog has nothing left for
-    this pair, and the duel then ends on points."""
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            update duel_rounds r
-               set winner_id = w.user_id, won_at = w.submitted_at, closed_at = now()
-              from (
-                select distinct on (r2.duel_id)
-                       r2.duel_id, r2.round_no, s.user_id, s.submitted_at
-                  from duel_rounds r2
-                  join duels d on d.id = r2.duel_id
-                   and d.status = 'active' and d.mode = 'bullet'
-                  join submissions s on s.problem_id = r2.problem_id
-                   and s.user_id in (d.challenger_id, d.opponent_id)
-                   and s.verdict = 'OK'
-                   and s.submitted_at >= r2.opened_at
-                   and s.submitted_at <= d.deadline_at
-                 where r2.closed_at is null
-                 order by r2.duel_id, s.submitted_at, s.external_submission_id
-              ) w
-             where r.duel_id = w.duel_id and r.round_no = w.round_no
-               and r.closed_at is null
-            """
-        )
-        # Also the safety net for a duel the app activated but never got to
-        # open round one for (it died between the two).
-        cur.execute(
-            """
-            select d.id, bullet_open_round(d.id) as round_no
-              from duels d
-             where d.status = 'active' and d.mode = 'bullet' and d.deadline_at > now()
-               and not exists (select 1 from duel_rounds r
-                                where r.duel_id = d.id and r.closed_at is null)
-            """
-        )
-        exhausted = [row["id"] for row in cur.fetchall() if row["round_no"] == 0]
-        for did in exhausted:
-            log.info("bullet duel %s: no unseen problem left — ending on points", did)
-            cur.execute("select bullet_finish(%s)", (did,))
-    conn.commit()
-
-
-def _settle_battles(conn) -> None:
-    """First OK in an active match wins it; battle_settle_match promotes the
-    winner, frees both players, and applies the knockout rule."""
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            select battle_settle_match(w.id, 'solve', w.user_id, w.submitted_at)
-              from (
-                select distinct on (m.id) m.id, s.user_id, s.submitted_at
-                  from battle_matches m
-                  join submissions s on s.problem_id = m.problem_id
-                   and s.user_id in (m.a_id, m.b_id)
-                   and s.verdict = 'OK'
-                   and s.submitted_at >= m.started_at
-                   and s.submitted_at <= m.deadline_at
-                 where m.status = 'active'
-                 order by m.id, s.submitted_at, s.external_submission_id
-              ) w
-            """
-        )
     conn.commit()
 
 

@@ -37,7 +37,7 @@ export const VERDICTS: Record<
   CHALLENGED: { short: "HACK", label: "Hacked", fg: "text-wa", bg: "bg-wa-soft" },
   PARTIAL: { short: "PT", label: "Partial", fg: "text-tle", bg: "bg-tle-soft" },
   SKIPPED: { short: "SK", label: "Skipped", fg: "text-pending", bg: "bg-card-2" },
-  TESTING: { short: "…", label: "Testing", fg: "text-pending", bg: "bg-card-2" },
+  TESTING: { short: "…", label: "Judging", fg: "text-pending", bg: "bg-card-2" },
 };
 
 export function verdictMeta(verdict: string | null) {

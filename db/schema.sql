@@ -91,6 +91,9 @@ create index if not exists submissions_user_problem_time
   on submissions (user_id, problem_id, submitted_at);
 create index if not exists submissions_user_time
   on submissions (user_id, submitted_at desc);
+-- Still being judged. Nearly always empty, and looked up on every sync.
+create index if not exists submissions_unjudged
+  on submissions (user_id) where verdict is null or verdict = 'TESTING';
 
 -- ---------------------------------------------------------------------------
 -- ICPC practice sets (Kattis). Archival contest problem sets; see

@@ -73,6 +73,10 @@ lost, and nothing about it looks like an error. `sync_state
 hold or run off the end of the account; `quick=true` reads one page and so
 usually leaves it alone.
 
+A result can arrive after the cursor has passed its submission, because Codeforces
+sometimes takes an hour to judge. So "behind the cursor" means we hold the row, not
+that it is finished: every sync also looks for results of rows without a verdict.
+
 **Kattis** has no API and its `robots.txt` disallows `/users` and `/submissions`.
 Solve state there comes from this app's own timer, never from scraping.
 

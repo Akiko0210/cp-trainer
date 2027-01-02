@@ -19,6 +19,8 @@ import httpx
 
 import arena
 import cf_api
+import db
+import sync
 from test_bootcamp import Base, isolated
 
 NOW = 1_800_000_000
@@ -57,6 +59,7 @@ class LookBase(IsolatedAsyncioTestCase):
         for target in (
             patch.object(arena, "_memory", arena.Memory()),
             patch.object(arena, "_first", set()),
+            patch.object(sync, "refit_due", set()),
             patch.object(cf_api, "call", self.cf.call),
             patch.object(cf_api, "last_refused", None),
         ):
@@ -74,7 +77,7 @@ class LookBase(IsolatedAsyncioTestCase):
         news = await arena._look(roster)
         for uid, subs in news.items():
             for s in subs:
-                arena._memory.saved[(uid, s["id"])] = s.get("verdict")
+                arena._remember(uid, s)
         return {u: [(s["id"], s.get("verdict")) for s in subs] for u, subs in news.items()}
 
 
@@ -164,7 +167,49 @@ class GapTests(LookBase):
         self.assertEqual(await self.look(ann, later), {}, "still judging is not news")
         self.assertEqual(self.cf.calls, ["list", "ann"])
         self.cf.people = {"ann": [sub(5)]}
+        self.assertEqual(await self.look(ann, later), {})
+        self.assertEqual(self.cf.calls, ["list"], "asked about once a minute")
+        self.a_minute_passes()
         self.assertEqual(await self.look(ann, later), {1: [(5, "OK")]})
+        self.assertEqual(sync.refit_due, {1}, "the sync won't see it as new")
+        self.a_minute_passes()
+        await self.look(ann, later)
+        self.assertEqual(self.cf.calls, ["list"])
+
+    def a_minute_passes(self):
+        for key in arena._memory.unjudged:
+            arena._memory.unjudged[key] -= arena.ASK_AGAIN_S
+
+    async def test_a_restart_remembers_what_is_still_being_judged(self):
+        ann = self.roster((1, "ann", NOW + 50))
+        ann.unjudged = {(1, 5): None}
+        self.cf.people = {"ann": [sub(5)]}
+        later = [sub(90, "zed"), sub(6, "zed")]
+        self.assertEqual(await self.look(ann, later), {1: [(5, "OK")]})
+        # On the list after all, or already known to be judged: nobody is asked.
+        for on_list in ([sub(5, verdict="TESTING")], []):
+            ann.unjudged = {(1, 5): "TESTING"}
+            arena._memory.saved[(1, 5)] = "TESTING" if on_list else "OK"
+            self.assertEqual(await self.look(ann, later + on_list), {})
+            self.assertEqual(self.cf.calls, ["list"])
+
+    async def test_one_codeforces_no_longer_lists_is_left_to_the_sync(self):
+        ann = self.roster((1, "ann", NOW + 50))
+        ann.unjudged = {(1, 5): None}
+        later = [sub(90, "zed"), sub(6, "zed")]
+        self.assertEqual(await self.look(ann, later), {})
+        self.assertEqual(self.cf.calls, ["list", "ann"])
+        self.a_minute_passes()
+        await self.look(ann, later)
+        self.assertEqual(self.cf.calls, ["list"])
+
+    async def test_two_waiting_submissions_ask_about_their_author_once(self):
+        ann = self.roster((1, "ann", NOW + 50))
+        later = [sub(90, "zed"), sub(8, "zed")]
+        self.cf.people = {"ann": [sub(5, verdict=None), sub(7, verdict=None)]}
+        ann.unjudged = {(1, 5): None}
+        await self.look(ann, later)
+        ann.unjudged = {(1, 7): None}
         await self.look(ann, later)
         self.assertEqual(self.cf.calls, ["list"])
 
@@ -174,12 +219,14 @@ class GapTests(LookBase):
         await self.look(crowd, stuck + [sub(0, "zed")])
         self.cf.people = {f"p{i}": [stuck[i]] for i in range(5)}
         later = [sub(30, "zed"), sub(20, "zed", at=NOW + 14)]
-        asked = []
-        for _ in range(5 * arena.VERDICT_TRIES + 5):
-            await self.look(crowd, later)
-            asked.append(self.cf.calls[1:])
-        self.assertEqual(sorted(asked[:5]), [[f"p{i}"] for i in range(5)])
-        self.assertEqual(asked[-1], [], "given up; the regular sync finds it")
+        for _ in range(30):
+            asked = []
+            for _ in range(7):
+                await self.look(crowd, later)
+                asked.append(self.cf.calls[1:])
+            self.assertEqual(sorted(asked[:5]), [[f"p{i}"] for i in range(5)])
+            self.assertEqual(asked[5:], [[], []], "then nobody for a minute")
+            self.a_minute_passes()
 
     async def test_one_failing_handle_does_not_stall_the_rest(self):
         both = self.roster((1, "gone", NOW), (2, "bob", NOW))
@@ -428,6 +475,21 @@ class SaveTests(Base):
             rows = self.sql("select verdict from camp_attempts where round_id=%s", rid)
             self.assertEqual([r["verdict"] for r in rows], [stored])
         self.assertEqual(self.sql("select * from sync_state where user_id=%s", uid), [], "the cursor is the sync's")
+
+    def test_the_roster_brings_back_what_is_still_being_judged(self):
+        gid = self.guild()
+        uid = self.member(gid)
+        handle = self.sql("select cf_handle from users where id=%s", uid)[0]["cf_handle"]
+        problem, now = self.problem(self.round(gid, uid)), int(time.time())
+        ids = [uuid4().int % 10**12 for _ in range(4)]
+        self.save(uid, handle,
+                  sub(ids[0], handle, None, at=now, problem=problem),
+                  sub(ids[1], handle, "TESTING", at=now, problem=problem),
+                  sub(ids[2], handle, "OK", at=now, problem=problem),
+                  sub(ids[3], handle, None, at=now - 90_000, problem=problem))
+        with db.connect() as conn:
+            got = arena._unjudged(conn, [arena.Player(uid, handle, None)])
+        self.assertEqual(got, {(uid, ids[0]): None, (uid, ids[1]): "TESTING"})
 
     def test_an_unlinked_handle_is_not_written(self):
         gid = self.guild()
